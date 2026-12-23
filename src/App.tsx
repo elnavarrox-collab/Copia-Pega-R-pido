@@ -1123,25 +1123,25 @@ export default function App() {
     <div
       className={
         isCompactWindow
-          ? 'flex h-screen w-full items-center justify-center overflow-hidden bg-[#E8EDF4] p-2 sm:p-4 text-[#0F172A]'
-          : 'flex h-screen w-full overflow-hidden bg-[#F5F7FA] text-[#0F172A]'
+          ? 'clipnota-viewport flex h-screen w-full items-center justify-center overflow-hidden bg-[#E8EDF4] p-2 sm:p-4 text-[#0F172A]'
+           : 'clipnota-viewport flex h-screen w-full overflow-hidden bg-[#F5F7FA] text-[#0F172A]'
       }
     >
       <div
         className={
           isCompactWindow
-            ? 'relative flex h-[min(610px,calc(100vh-24px))] w-full max-w-[820px] flex-col overflow-hidden rounded-2xl border border-slate-300/80 bg-[#F5F7FA] shadow-[0_16px_44px_-16px_rgba(15,23,42,0.22)]'
-            : 'relative flex h-full w-full flex-col overflow-hidden bg-[#F5F7FA]'
+            ? 'clipnota-shell relative flex h-[min(610px,calc(100vh-24px))] w-full max-w-[820px] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-300/80 bg-[#F5F7FA] shadow-[0_16px_44px_-16px_rgba(15,23,42,0.22)]'
+             : 'clipnota-shell relative flex h-full w-full min-w-0 flex-col overflow-hidden bg-[#F5F7FA]'
         }
       >
       {/* Top Bar Contract: Compact 3-zone header */}
-      <header className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-3">
-        <div className="flex items-center gap-1.5 shrink-0">
+      <header className="clipnota-topbar flex h-10 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-3">
+        <div className="clipnota-topbar-actions flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setMobileSidebarOpen(true)}
             aria-label="Abrir menú lateral"
-            className="rounded-lg p-1 text-slate-600 hover:bg-slate-100 md:hidden"
+            className="clipnota-menu-button rounded-lg p-1 text-slate-600 hover:bg-slate-100 md:hidden"
           >
             <Menu className="h-4 w-4" />
           </button>
@@ -1150,7 +1150,7 @@ export default function App() {
           </span>
         </div>
 
-        <nav className="flex items-center gap-3.5 text-[11.5px] font-medium">
+        <nav className="clipnota-primary-nav flex items-center gap-3.5 text-[11.5px] font-medium">
           <button
             type="button"
             onClick={() => setActiveModule('notes')}
@@ -1250,9 +1250,9 @@ export default function App() {
       </header>
 
       {/* Compact Action Bar: Active Client Name (once per sequence) + Smart Search */}
-      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-slate-200 bg-white/90 px-3 py-1.5 sm:flex-nowrap">
+      <div className="clipnota-actionbar flex shrink-0 flex-wrap items-center gap-1.5 border-b border-slate-200 bg-white/90 px-3 py-1.5 sm:flex-nowrap">
         {/* Active Client Name Field */}
-        <div className="flex items-center gap-1">
+        <div className="clipnota-client-control flex items-center gap-1">
           <div className="relative flex items-center">
             <UserRound className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-slate-400" />
             <input
@@ -1277,7 +1277,7 @@ export default function App() {
         </div>
 
         {/* Smart Search */}
-        <div className="relative flex min-w-[160px] flex-1 items-center">
+        <div className="clipnota-search-control relative flex min-w-[160px] flex-1 items-center">
           <Search className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-slate-400" />
           <input
             ref={searchInputRef}
@@ -1308,7 +1308,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => setShowHistoryDock((v) => !v)}
-          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-50 md:hidden"
+          className="clipnota-history-toggle inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-50 md:hidden"
         >
           <Clock className="h-3 w-3" />
           <span className="font-mono tabular-nums">{snapshot.tempHistory.length}</span>
@@ -1316,11 +1316,11 @@ export default function App() {
       </div>
 
       {/* Main Workspace Area */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="clipnota-workspace flex min-h-0 min-w-0 flex-1 overflow-hidden">
         {/* Desktop Sidebar */}
         <nav
           aria-label="Carpetas y etiquetas"
-          className="hidden w-[152px] shrink-0 border-r border-slate-200 bg-white md:block"
+          className="clipnota-desktop-sidebar hidden w-[152px] shrink-0 border-r border-slate-200 bg-white md:block"
         >
           {sidebarContent}
         </nav>
@@ -1351,7 +1351,7 @@ export default function App() {
         )}
 
         {/* Center Canvas */}
-        <main className="slim-scroll flex min-w-0 flex-1 flex-col overflow-y-auto p-2.5">
+        <main className="clipnota-main slim-scroll flex min-w-0 flex-1 flex-col overflow-y-auto p-2.5">
           <GlobalSearchResults
             query={searchQuery}
             notes={snapshot.notes}
@@ -1447,7 +1447,7 @@ export default function App() {
                   )}
                 </div>
               ) : (
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(188px,1fr))] gap-2.5">
+                <div className="clipnota-notes-grid grid grid-cols-[repeat(auto-fill,minmax(188px,1fr))] gap-2.5">
                   {visibleNotes.map(({note, match}) => (
                     <SquareNoteCard
                       key={note.id}
@@ -1494,7 +1494,7 @@ export default function App() {
 
         {/* Right Dock: Temporal History (Windows+V style) */}
         {showHistoryDock && (
-          <div className="hidden w-[216px] shrink-0 md:block">
+          <div className="clipnota-desktop-history hidden w-[216px] shrink-0 md:block">
             <TempHistoryDock
               items={snapshot.tempHistory}
               historyLimit={snapshot.settings.historyLimit}
