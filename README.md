@@ -36,4 +36,4 @@ La captura global del portapapeles está desactivada inicialmente y se activa de
 
 La versión React/PWA funciona en el navegador y puede instalarse como aplicación web. La captura global del portapapeles, los atajos globales de Windows y una ventana flotante real requieren el host nativo de Windows; no deben confundirse con los eventos de teclado/pegado limitados al navegador.
 
-Los respaldos JSON exportan los datos de notas y configuración. Los archivos binarios guardados en IndexedDB requieren un paquete de respaldo separado para una migración completa.
+El botón «Respaldo completo» exporta las notas, carpetas, etiquetas, historial y archivos binarios de IndexedDB en un único JSON. La importación de un respaldo completo reemplaza los datos actuales, incluidos los archivos guardados; guarda una copia antes de importar. Los respaldos JSON antiguos que solo contienen notas siguen siendo compatibles, pero no restauran adjuntos.
