@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import {TempClipItem} from '../types';
+import {detectDataTypes} from '../lib/dataDetection';
 
 interface TempHistoryDockProps {
   items: TempClipItem[];
@@ -182,6 +183,7 @@ export const TempHistoryDock: React.FC<TempHistoryDockProps> = ({
         ) : (
           filtered.map((item) => {
             const isCopied = copiedId === item.id;
+            const detectedTypes = detectDataTypes(item.content).map((entry) => entry.kind);
             const KindIcon =
               item.kind === 'number'
                 ? Hash
@@ -225,6 +227,13 @@ export const TempHistoryDock: React.FC<TempHistoryDockProps> = ({
                   >
                     {isCopied ? 'Copiado' : item.content}
                   </span>
+                  {!isCopied && detectedTypes.length > 0 && (
+                    <span className="ml-1 flex shrink-0 flex-wrap gap-0.5">
+                      {Array.from(new Set(detectedTypes)).slice(0, 2).map((kind) => (
+                        <span key={kind} className="rounded bg-blue-50 px-1 py-0.5 text-[8px] font-medium text-blue-700">{kind}</span>
+                      ))}
+                    </span>
+                  )}
                 </button>
 
                 {!isCopied && (
