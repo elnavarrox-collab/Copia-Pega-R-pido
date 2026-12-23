@@ -1216,7 +1216,7 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => setIsCompactWindow((v) => !v)
+            onClick={() => setIsCompactWindow((v) => !v)}
             title={
               isCompactWindow
                 ? 'Expandir a pantalla completa'
