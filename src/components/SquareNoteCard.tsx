@@ -99,7 +99,7 @@ export const SquareNoteCard: React.FC<SquareNoteCardProps> = ({
         if (!isTrashView) onDrop?.(note.id);
       }}
       style={surfaceStyle}
-      className={`group relative flex aspect-square flex-col overflow-hidden rounded-xl border p-2.5 transition-[transform,box-shadow,border-color] duration-150 ${
+      className={`clipnota-note-card group relative flex aspect-square min-w-0 flex-col overflow-hidden rounded-xl border p-2.5 transition-[transform,box-shadow,border-color] duration-150 ${
         isDragTarget
           ? 'ring-2 ring-blue-500 ring-offset-1'
           : 'hover:shadow-[0_4px_14px_-6px_rgba(15,23,42,0.12)]'
