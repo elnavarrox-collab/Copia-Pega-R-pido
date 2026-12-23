@@ -1136,7 +1136,7 @@ export default function App() {
       >
       {/* Top Bar Contract: Compact 3-zone header */}
       <header className="clipnota-topbar flex h-10 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-3">
-        <div className="clipnota-topbar-actions flex items-center gap-1.5 shrink-0">
+        <div className="clipnota-brand-menu flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setMobileSidebarOpen(true)}
@@ -1186,7 +1186,7 @@ export default function App() {
           </button>
         </nav>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="clipnota-topbar-actions flex items-center gap-1.5 shrink-0">
           <PWAInstallButton />
           <button
             type="button"
