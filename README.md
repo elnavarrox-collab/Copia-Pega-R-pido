@@ -30,7 +30,7 @@ dotnet build windows/ClipNota.Desktop/ClipNota.Desktop.csproj --configuration Re
 ```
 
 La ventana permanece sobre otras aplicaciones y se puede mostrar u ocultar con `Ctrl+Shift+Espacio`.
-La captura global del portapapeles está desactivada inicialmente y se activa desde el botón «Captura» de ClipNota. El host solo envía texto al historial local cuando esa opción está activada.
+La captura global del portapapeles está desactivada inicialmente y exige confirmación al activarla desde el botón «Captura» de ClipNota. Mientras esté activa, el host registra texto copiado desde otras aplicaciones y lo envía al historial local; por eso no conviene copiar contraseñas, códigos privados ni datos sensibles durante su uso.
 
 ## Estado de plataforma
 
