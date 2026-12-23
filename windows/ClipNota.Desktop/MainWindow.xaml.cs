@@ -103,12 +103,18 @@ public partial class MainWindow : Window
 
     private void MainWindow_Deactivated(object? sender, EventArgs e)
     {
+        CaptureExternalForegroundWindow();
+    }
+
+    private void CaptureExternalForegroundWindow()
+    {
         var foreground = GetForegroundWindow();
         var ownWindow = new WindowInteropHelper(this).Handle;
-        if (foreground != IntPtr.Zero && foreground != ownWindow && IsWindow(foreground))
-        {
-            _lastExternalWindow = foreground;
-        }
+        if (foreground == IntPtr.Zero || foreground == ownWindow || !IsWindow(foreground))
+            return;
+
+        var root = GetAncestor(foreground, 2);
+        _lastExternalWindow = root != IntPtr.Zero && IsWindow(root) ? root : foreground;
     }
 
     private void CoreWebView2_WebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -186,8 +192,9 @@ public partial class MainWindow : Window
         var currentForeground = GetForegroundWindow();
         if (currentForeground != IntPtr.Zero && currentForeground != ownWindow && IsWindow(currentForeground))
         {
-            target = currentForeground;
-            _lastExternalWindow = currentForeground;
+            var root = GetAncestor(currentForeground, 2);
+            target = root != IntPtr.Zero && IsWindow(root) ? root : currentForeground;
+            _lastExternalWindow = target;
         }
 
         // Ocultar no cierra el proceso: el atajo global y el icono de bandeja siguen activos.
@@ -205,7 +212,10 @@ public partial class MainWindow : Window
 
     private async Task<bool> ActivateTargetAndPasteAsync(IntPtr target)
     {
-        await Task.Delay(90);
+        await Task.Delay(180);
+
+        if (target == IntPtr.Zero || !IsWindow(target))
+            return false;
 
         var currentThread = GetCurrentThreadId();
         var targetThread = GetWindowThreadProcessId(target, out _);
@@ -224,23 +234,31 @@ public partial class MainWindow : Window
 
         try
         {
+            // Recuperar explícitamente el foco de la ventana que estaba activa antes de abrir ClipNota.
+            AllowSetForegroundWindow(0xFFFFFFFF);
             ShowWindow(target, SwRestore);
             BringWindowToTop(target);
             SetForegroundWindow(target);
-            await Task.Delay(140);
+            SetActiveWindow(target);
+            SetFocus(target);
+            await Task.Delay(220);
 
-            if (GetForegroundWindow() != target)
+            var active = GetForegroundWindow();
+            var activeRoot = active != IntPtr.Zero ? GetAncestor(active, 2) : IntPtr.Zero;
+            if (active != target && activeRoot != target)
             {
-                // Segundo intento con la cola de entrada de la ventana de destino enlazada.
                 BringWindowToTop(target);
                 SetForegroundWindow(target);
-                await Task.Delay(100);
+                await Task.Delay(180);
+                active = GetForegroundWindow();
+                activeRoot = active != IntPtr.Zero ? GetAncestor(active, 2) : IntPtr.Zero;
             }
 
-            if (GetForegroundWindow() != target)
+            if (active != target && activeRoot != target)
                 return false;
 
-            await Task.Delay(70);
+            // Dar tiempo a Windows y al control de destino para restaurar el caret.
+            await Task.Delay(120);
             return SendCtrlV();
         }
         finally
@@ -336,11 +354,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        var foreground = GetForegroundWindow();
-        var ownWindow = new WindowInteropHelper(this).Handle;
-        if (foreground != IntPtr.Zero && foreground != ownWindow && IsWindow(foreground))
-            _lastExternalWindow = foreground;
-
+        // Capturar la aplicación de destino antes de que ClipNota reciba el foco.
+        CaptureExternalForegroundWindow();
         ShowPanel();
     }
 
@@ -402,6 +417,18 @@ public partial class MainWindow : Window
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetForegroundWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetActiveWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SetFocus(IntPtr hwnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool AllowSetForegroundWindow(uint processId);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool BringWindowToTop(IntPtr hwnd);
