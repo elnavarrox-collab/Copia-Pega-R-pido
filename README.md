@@ -37,3 +37,7 @@ La captura global del portapapeles está desactivada inicialmente y exige confir
 La versión React/PWA funciona en el navegador y puede instalarse como aplicación web. La captura global del portapapeles, los atajos globales de Windows y una ventana flotante real requieren el host nativo de Windows; no deben confundirse con los eventos de teclado/pegado limitados al navegador.
 
 El botón «Respaldo completo» exporta las notas, carpetas, etiquetas, historial y archivos binarios de IndexedDB en un único JSON. La importación de un respaldo completo reemplaza los datos actuales, incluidos los archivos guardados; guarda una copia antes de importar. Los respaldos JSON antiguos que solo contienen notas siguen siendo compatibles, pero no restauran adjuntos.
+
+
+## Diseño adaptable de la interfaz
+La interfaz usa contenedores y puntos de quiebre basados en el ancho real de la ventana. Al reducir el espacio, oculta los paneles laterales permanentes y los ofrece como accesos/drawers, reorganiza la barra superior y el buscador, y ajusta las cuadrículas de notas y archivos. Las tarjetas y los diálogos limitan desbordamientos y mantienen sus propias áreas de desplazamiento. El host Windows permite reducir la ventana hasta 420 × 360 píxeles; por debajo de ese tamaño Windows conserva el límite mínimo para evitar una interfaz demasiado comprimida. La adaptación visual está cubierta por CSS responsive, pero debe validarse manualmente en diferentes tamaños y escalas de Windows antes de considerarla completamente probada.
