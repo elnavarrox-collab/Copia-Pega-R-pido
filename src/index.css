@@ -102,7 +102,8 @@
 .clipnota-shell, .clipnota-workspace, .clipnota-main, .clipnota-desktop-sidebar, .clipnota-desktop-history { min-width: 0; min-height: 0; }
 .clipnota-main > *, .clipnota-main section, .clipnota-main article { min-width: 0; }
 .clipnota-notes-grid { width: 100%; grid-template-columns: repeat(auto-fill, minmax(min(100%, 188px), 1fr)); align-items: stretch; }
-.clipnota-notes-grid > article { min-width: 0; max-width: 100%; }
+.clipnota-notes-grid > article, .clipnota-files-grid > article { min-width: 0; max-width: 100%; }
+.clipnota-files-grid { width: 100%; grid-template-columns: repeat(auto-fill, minmax(min(100%, 188px), 1fr)); align-items: stretch; }
 .clipnota-menu-button, .clipnota-history-toggle { display: none; }
 @container clipnota (max-width: 760px) {
   .clipnota-topbar { display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto auto; height:auto; min-height:66px; gap:4px 8px; padding:6px 10px; }
@@ -112,7 +113,7 @@
   .clipnota-desktop-sidebar, .clipnota-desktop-history { display:none !important; }
   .clipnota-workspace { min-width:0; }
   .clipnota-main { padding:8px; }
-  .clipnota-notes-grid { gap:8px; }
+  .clipnota-notes-grid, .clipnota-files-grid { gap:8px; }
 }
 @container clipnota (max-width: 560px) {
   .clipnota-topbar { grid-template-columns:minmax(0,1fr) auto; padding-inline:8px; }
@@ -123,14 +124,14 @@
   .clipnota-client-control input { width:clamp(96px,31cqi,144px); }
   .clipnota-search-control { grid-column:1 / -1; grid-row:2; width:100%; min-width:0; }
   .clipnota-notes-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr)); }
-  .clipnota-notes-grid > article { aspect-ratio:auto; min-height:250px; max-height:340px; }
+  .clipnota-notes-grid > article, .clipnota-files-grid > article { aspect-ratio:auto; min-height:250px; max-height:340px; }
 }
 @container clipnota (max-width: 420px) {
   .clipnota-topbar { grid-template-columns:minmax(0,1fr); min-height:88px; }
   .clipnota-topbar-actions { grid-column:1; grid-row:2; justify-content:flex-start; }
   .clipnota-primary-nav { grid-row:3; justify-content:flex-start; overflow-x:auto; padding:2px 0; }
-  .clipnota-notes-grid { grid-template-columns:minmax(0,1fr); }
-  .clipnota-notes-grid > article { min-height:240px; max-height:320px; }
+  .clipnota-notes-grid, .clipnota-files-grid { grid-template-columns:minmax(0,1fr); }
+  .clipnota-notes-grid > article, .clipnota-files-grid > article { min-height:240px; max-height:320px; }
 }
 @media (max-height: 520px) {
   .clipnota-shell { height:100% !important; max-height:100%; border-radius:0; }
