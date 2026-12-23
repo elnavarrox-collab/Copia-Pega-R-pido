@@ -2,6 +2,7 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   Check,
   Clock,
+  ClipboardCheck,
   Download,
   FileText,
   Folder as FolderIcon,
@@ -75,6 +76,9 @@ export default function App() {
   // Panels & UI drawers (never mutate grid geometry)
   const [editingNote, setEditingNote] = useState<FixedNote | null>(null);
   const [showTemplates, setShowTemplates] = useState(false);
+  const [nativeClipboardCapture, setNativeClipboardCapture] = useState(() => {
+    try { return localStorage.getItem('clipnota_native_clipboard_capture') === 'true'; } catch { return false; }
+  });
   const [showHistoryDock, setShowHistoryDock] = useState(true);
   const [isCompactWindow, setIsCompactWindow] = useState(() => {
     if (typeof window === 'undefined') return true;
@@ -182,6 +186,31 @@ export default function App() {
     },
     [],
   );
+
+  // Native Windows clipboard listener (available only inside the desktop host).
+  useEffect(() => {
+    type NativeWebView = {
+      addEventListener: (type: 'message', listener: (event: MessageEvent) => void) => void;
+      removeEventListener: (type: 'message', listener: (event: MessageEvent) => void) => void;
+    };
+    const webview = (window as Window & {chrome?: {webview?: NativeWebView}}).chrome?.webview;
+    if (!webview) return;
+    const onNativeMessage = (event: MessageEvent) => {
+      const data = event.data as {type?: string; text?: string};
+      if (data.type === 'clipboardText' && typeof data.text === 'string') {
+        addTempClip(data.text);
+        showToast('Copia de Windows agregada al historial', 'info');
+      }
+    };
+    webview.addEventListener('message', onNativeMessage);
+    return () => webview.removeEventListener('message', onNativeMessage);
+  }, [addTempClip, showToast]);
+
+  useEffect(() => {
+    try { localStorage.setItem('clipnota_native_clipboard_capture', String(nativeClipboardCapture)); } catch { /* optional preference */ }
+    const webview = (window as Window & {chrome?: {webview?: {postMessage: (message: unknown) => void}}}).chrome?.webview;
+    webview?.postMessage({type: 'clipboardCapture', enabled: nativeClipboardCapture});
+  }, [nativeClipboardCapture]);
 
   // Instant copy for a fixed note bubble
   const handleCopyBubble = useCallback(
@@ -1090,6 +1119,17 @@ export default function App() {
 
         <div className="flex items-center gap-1.5 shrink-0">
           <PWAInstallButton />
+          <button
+            type="button"
+            onClick={() => setNativeClipboardCapture((enabled) => !enabled)}
+            title={nativeClipboardCapture ? 'Desactivar captura automática del portapapeles de Windows' : 'Activar captura automática del portapapeles de Windows'}
+            aria-label={nativeClipboardCapture ? 'Desactivar captura automática' : 'Activar captura automática'}
+            aria-pressed={nativeClipboardCapture}
+            className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[10.5px] font-medium transition-colors ${nativeClipboardCapture ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
+          >
+            <ClipboardCheck className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">Captura {nativeClipboardCapture ? 'ON' : 'OFF'}</span>
+          </button>
           <button
             type="button"
             onClick={() => setIsCompactWindow((v) => !v)}
