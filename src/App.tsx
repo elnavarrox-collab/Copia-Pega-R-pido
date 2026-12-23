@@ -259,8 +259,8 @@ export default function App() {
       const nativeWebView = (window as Window & {chrome?: {webview?: {postMessage: (message: unknown) => void}}}).chrome?.webview;
       const pasteResult = await pasteTextToTarget(resolved);
       if (!pasteResult.copied) {
-        showToast('No se pudo copiar. Revisa los permisos del portapapeles del navegador.', 'warn');
-        return;
+        showToast('No se pudo copiar el mensaje. Inténtalo nuevamente.', 'warn');
+        return false;
       }
 
       setCopiedBubbleIds((prev) => ({...prev, [bubble.id]: true}));
@@ -294,6 +294,7 @@ export default function App() {
           'success',
         );
       }
+      return true;
     },
     [activeClientName, pasteTextToTarget, showToast],
   );
