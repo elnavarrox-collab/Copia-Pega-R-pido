@@ -56,7 +56,7 @@ export const TemplateLibrary: React.FC<TemplateLibraryProps> = ({
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/35 p-3 backdrop-blur-[1px]">
-      <section role="dialog" aria-modal="true" aria-label="Biblioteca de plantillas" className="animate-panel-in flex max-h-[82vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+      <section role="dialog" aria-modal="true" aria-label="Biblioteca de plantillas" className="clipnota-template-dialog animate-panel-in flex max-h-[82vh] w-full max-w-xl min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         <header className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">Plantillas de mensajes</h2>
