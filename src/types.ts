@@ -58,6 +58,13 @@ export interface NoteVariant {
   bubbles: NoteBubble[];
 }
 
+export interface NoteRevision {
+  savedAt: number;
+  title: string;
+  customerTrigger: string;
+  variants: NoteVariant[];
+}
+
 export interface FixedNote {
   id: string;
   title: string;
@@ -73,6 +80,8 @@ export interface FixedNote {
   /** Atajo directo opcional Ctrl+Alt+1..5 */
   shortcutSlot: 1 | 2 | 3 | 4 | 5 | null;
   usageCount: number;
+  lastUsedAt?: number;
+  revisionHistory?: NoteRevision[];
   variants: NoteVariant[];
   createdAt: number;
   updatedAt: number;
@@ -102,6 +111,7 @@ export interface Tag {
 export type SidebarFilter =
   | {type: 'all'}
   | {type: 'pinned'}
+  | {type: 'recent'}
   | {type: 'trash'}
   | {type: 'folder'; folderId: string}
   | {type: 'tag'; tagId: string};

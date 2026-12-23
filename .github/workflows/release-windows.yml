@@ -1,0 +1,85 @@
+name: Build ClipNota for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'feature/**'
+    tags:
+      - 'v*'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install web dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Validate TypeScript
+        run: bun run lint
+
+      - name: Build web interface
+        run: bun run build
+
+      - name: Publish self-contained Windows app
+        run: dotnet publish windows/ClipNota.Desktop/ClipNota.Desktop.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=false -o publish
+
+      - name: Download WebView2 Evergreen bootstrapper
+        shell: pwsh
+        run: Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "windows/installer/MicrosoftEdgeWebview2Setup.exe"
+
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "windows/installer/ClipNota.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+
+      - name: Assemble portable package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path portable/ClipNota | Out-Null
+          Copy-Item publish/* portable/ClipNota/ -Recurse -Force
+          Copy-Item windows/installer/MicrosoftEdgeWebview2Setup.exe portable/ClipNota/
+          @"
+          ClipNota portable
+          1. Extract this folder to a writable location.
+          2. If ClipNota does not start, run MicrosoftEdgeWebview2Setup.exe once.
+          3. Run ClipNota.exe.
+          Your notes and files are stored in your Windows user profile, not in this folder.
+          "@ | Set-Content portable/ClipNota/LEEME.txt
+          Compress-Archive -Path portable/ClipNota -DestinationPath artifacts/ClipNota-Portable-win-x64.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClipNota-Windows-Packages
+          path: artifacts/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true

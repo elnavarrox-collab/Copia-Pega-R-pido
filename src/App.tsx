@@ -1,14 +1,18 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
+  BookOpen,
   Check,
   Clock,
+  ClipboardCheck,
   Download,
   FileText,
   Folder as FolderIcon,
   FolderPlus,
   Layers,
+  Library,
   Maximize2,
   Menu,
+  Minus,
   Minimize2,
   Pencil,
   Pin,
@@ -40,12 +44,14 @@ import {
   toPlainChatText,
   uid,
 } from './lib/textUtils';
-import {exportSnapshotAsJson, loadSnapshot, saveSnapshot} from './lib/storage';
-import {listSavedFiles} from './lib/fileStore';
+import {loadSnapshot, saveSnapshot} from './lib/storage';
+import {exportSavedFilesBundle, listSavedFiles, replaceSavedFilesBundle} from './lib/fileStore';
 import {SquareNoteCard} from './components/SquareNoteCard';
 import {NoteEditorDrawer} from './components/NoteEditorDrawer';
 import {TempHistoryDock} from './components/TempHistoryDock';
 import {FilesVault} from './components/FilesVault';
+import {TemplateLibrary} from './components/TemplateLibrary';
+import {GlobalSearchResults} from './components/GlobalSearchResults';
 import {
   OfflineIndicator,
   PWAInstallButton,
@@ -71,9 +77,17 @@ export default function App() {
 
   // Panels & UI drawers (never mutate grid geometry)
   const [editingNote, setEditingNote] = useState<FixedNote | null>(null);
+  const [showTemplates, setShowTemplates] = useState(false);
+  const [showInstructions, setShowInstructions] = useState(false);
+  const [nativeClipboardCapture, setNativeClipboardCapture] = useState(() => {
+    try { return localStorage.getItem('clipnota_native_clipboard_capture') === 'true'; } catch { return false; }
+  });
   const [showHistoryDock, setShowHistoryDock] = useState(true);
   const [isCompactWindow, setIsCompactWindow] = useState(() => {
     if (typeof window === 'undefined') return true;
+    let savedCompact: string | null = null;
+    try { savedCompact = localStorage.getItem('clipnota_compact_mode'); } catch { /* use default */ }
+    if (savedCompact !== null) return savedCompact === 'true';
     const isStandalone =
       window.matchMedia('(display-mode: standalone)').matches ||
       (window.navigator as unknown as {standalone?: boolean}).standalone === true;
@@ -96,6 +110,8 @@ export default function App() {
   // Toast feedback
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const pendingNativePasteRef = useRef(new Map<number, (result: {copied: boolean; pasted: boolean}) => void>());
+  const nativePasteRequestIdRef = useRef(0);
 
   // Key element refs for shortcuts
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -113,17 +129,22 @@ export default function App() {
     [],
   );
 
-  // Persist snapshot locally on every change
+  // Persist snapshot locally on every change; report quota/security failures.
   useEffect(() => {
-    saveSnapshot(snapshot);
-  }, [snapshot]);
+    const saved = saveSnapshot(snapshot);
+    if (!saved) showToast('No se pudieron guardar los cambios. Exporta un respaldo y libera espacio.', 'warn');
+  }, [snapshot, showToast]);
+
+  useEffect(() => {
+    try { localStorage.setItem('clipnota_compact_mode', String(isCompactWindow)); } catch { /* optional preference */ }
+  }, [isCompactWindow]);
 
   // Load IndexedDB PDFs and images metadata on mount
   useEffect(() => {
     listSavedFiles().then(setSavedFiles);
   }, []);
 
-  // Auto-add copied text into temporal history when pasting inside app
+  // Capture paste events while this app is focused. Browser security does not permit global Windows clipboard monitoring.
   useEffect(() => {
     const onGlobalPaste = (e: PasteEventLike) => {
       const target = e.target as HTMLElement | null;
@@ -138,7 +159,7 @@ export default function App() {
     };
     window.addEventListener('paste', onGlobalPaste as EventListener);
     return () => window.removeEventListener('paste', onGlobalPaste as EventListener);
-  });
+  }, []);
 
   const addTempClip = useCallback(
     (rawContent: string) => {
@@ -171,12 +192,76 @@ export default function App() {
     [],
   );
 
+  // Native Windows clipboard listener (available only inside the desktop host).
+  useEffect(() => {
+    type NativeWebView = {
+      addEventListener: (type: 'message', listener: (event: MessageEvent) => void) => void;
+      removeEventListener: (type: 'message', listener: (event: MessageEvent) => void) => void;
+    };
+    const webview = (window as Window & {chrome?: {webview?: NativeWebView}}).chrome?.webview;
+    if (!webview) return;
+    const onNativeMessage = (event: MessageEvent) => {
+      const data = event.data as {type?: string; text?: string; pasted?: boolean; copied?: boolean; requestId?: number};
+      if (data.type === 'clipboardText' && typeof data.text === 'string') {
+        addTempClip(data.text);
+        showToast('Copia de Windows agregada al historial', 'info');
+      } else if (data.type === 'pasteResult' && typeof data.requestId === 'number') {
+        const resolve = pendingNativePasteRef.current.get(data.requestId);
+        if (resolve) {
+          pendingNativePasteRef.current.delete(data.requestId);
+          resolve({copied: data.copied === true, pasted: data.pasted === true});
+        }
+      }
+    };
+    webview.addEventListener('message', onNativeMessage);
+    return () => webview.removeEventListener('message', onNativeMessage);
+  }, [addTempClip, showToast]);
+
+  useEffect(() => {
+    try { localStorage.setItem('clipnota_native_clipboard_capture', String(nativeClipboardCapture)); } catch { /* optional preference */ }
+    const webview = (window as Window & {chrome?: {webview?: {postMessage: (message: unknown) => void}}}).chrome?.webview;
+    webview?.postMessage({type: 'clipboardCapture', enabled: nativeClipboardCapture});
+  }, [nativeClipboardCapture]);
+
+  // En el escritorio, el host nativo devuelve el resultado real del pegado.
+  // En navegador, solo podemos copiar al portapapeles; el navegador no permite
+  // escribir automáticamente en otra aplicación de Windows.
+  const pasteTextToTarget = useCallback(async (text: string): Promise<{copied: boolean; pasted: boolean}> => {
+    const webview = (window as Window & {chrome?: {webview?: {postMessage: (message: unknown) => void}}}).chrome?.webview;
+    if (!webview) {
+      return {copied: await instantCopyText(text), pasted: false};
+    }
+
+    return new Promise((resolve) => {
+      const requestId = ++nativePasteRequestIdRef.current;
+      const timeout = window.setTimeout(() => {
+        if (pendingNativePasteRef.current.delete(requestId)) resolve({copied: false, pasted: false});
+      }, 6000);
+      pendingNativePasteRef.current.set(requestId, (result) => {
+        window.clearTimeout(timeout);
+        resolve(result);
+      });
+      try {
+        webview.postMessage({type: 'pasteText', text, requestId});
+      } catch {
+        pendingNativePasteRef.current.delete(requestId);
+        window.clearTimeout(timeout);
+        resolve({copied: false, pasted: false});
+      }
+    });
+  }, []);
+
   // Instant copy for a fixed note bubble
   const handleCopyBubble = useCallback(
     async (note: FixedNote, variantId: string, bubble: NoteBubble) => {
       const plain = toPlainChatText(bubble.text);
       const {resolved, missingName} = resolveClientName(plain, activeClientName);
-      await instantCopyText(resolved);
+      const nativeWebView = (window as Window & {chrome?: {webview?: {postMessage: (message: unknown) => void}}}).chrome?.webview;
+      const pasteResult = await pasteTextToTarget(resolved);
+      if (!pasteResult.copied) {
+        showToast('No se pudo copiar el mensaje. Inténtalo nuevamente.', 'warn');
+        return false;
+      }
 
       setCopiedBubbleIds((prev) => ({...prev, [bubble.id]: true}));
       setSnapshot((prev) => ({
@@ -186,6 +271,7 @@ export default function App() {
           return {
             ...n,
             usageCount: n.usageCount + 1,
+            lastUsedAt: Date.now(),
             variants: n.variants.map((v) =>
               v.id === variantId ? {...v, usageCount: v.usageCount + 1} : v,
             ),
@@ -198,15 +284,29 @@ export default function App() {
           'Copiado sin nombre — escríbelo en "Cliente activo"',
           'warn',
         );
+      } else if (nativeWebView && !pasteResult.pasted) {
+        showToast('Texto copiado, pero Windows no pudo pegarlo en la aplicación anterior. Vuelve al destino y pulsa Ctrl+V.', 'warn');
       } else {
         showToast(
-          `${note.title} (${bubble.label || 'msg'}) copiado`,
+          nativeWebView
+            ? `${note.title} (${bubble.label || 'msg'}) pegado en la aplicación anterior`
+            : `${note.title} (${bubble.label || 'msg'}) copiado`,
           'success',
         );
       }
+      return true;
     },
-    [activeClientName, showToast],
+    [activeClientName, pasteTextToTarget, showToast],
   );
+
+  const minimizeNativeWindow = useCallback(() => {
+    const webview = (window as Window & {chrome?: {webview?: {postMessage: (message: unknown) => void}}}).chrome?.webview;
+    if (webview) {
+      webview.postMessage({type: 'minimizeWindow'});
+    } else {
+      showToast('Minimizar la ventana está disponible en la aplicación de Windows.', 'info');
+    }
+  }, [showToast]);
 
   // Global keyboard shortcuts: Ctrl+Alt+1..5, Ctrl+K, Alt+N, Alt+V, Escape
   useEffect(() => {
@@ -258,6 +358,54 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeVariantMap, copiedBubbleIds, handleCopyBubble, snapshot.notes]);
+
+  const handleCopyNext = useCallback((note: FixedNote) => {
+    const index = activeVariantMap[note.id] ?? 0;
+    const variant = note.variants[index] ?? note.variants[0];
+    if (!variant?.bubbles.length) return;
+    const pending = variant.bubbles.find((bubble) => !copiedBubbleIds[bubble.id]);
+    if (!pending) {
+      const ids = new Set(note.variants.flatMap((item) => item.bubbles.map((bubble) => bubble.id)));
+      setCopiedBubbleIds((previous) => Object.fromEntries(Object.entries(previous).filter(([id]) => !ids.has(id))));
+      void handleCopyBubble(note, variant.id, variant.bubbles[0]);
+      return;
+    }
+    void handleCopyBubble(note, variant.id, pending);
+  }, [activeVariantMap, copiedBubbleIds, handleCopyBubble]);
+
+  const handleDuplicateNote = (note: FixedNote) => {
+    const now = Date.now();
+    const duplicate: FixedNote = {
+      ...note,
+      id: uid('note'),
+      title: `${note.title} (copia)`,
+      pinned: false,
+      shortcutSlot: null,
+      order: snapshot.notes.length,
+      usageCount: 0,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+      variants: note.variants.map((variant) => ({
+        ...variant,
+        id: uid('var'),
+        usageCount: 0,
+        bubbles: variant.bubbles.map((bubble) => ({...bubble, id: uid('bub')})),
+      })),
+    };
+    setSnapshot((prev) => ({...prev, notes: [duplicate, ...prev.notes]}));
+    setEditingNote(duplicate);
+    showToast('Copia creada. Puedes editarla sin modificar la original.', 'success');
+  };
+
+  const handleCreateFromTemplate = (note: FixedNote) => {
+    const folderId = sidebarFilter.type === 'folder' ? sidebarFilter.folderId : null;
+    const created = {...note, folderId, order: snapshot.notes.length};
+    setSnapshot((prev) => ({...prev, notes: [created, ...prev.notes]}));
+    setShowTemplates(false);
+    setEditingNote(created);
+    showToast('Plantilla agregada como nueva nota', 'success');
+  };
 
   const handleNextClient = () => {
     setActiveClientName('');
@@ -340,7 +488,11 @@ export default function App() {
     setSnapshot((prev) => ({
       ...prev,
       notes: prev.notes.map((n) => {
-        if (n.id === updated.id) return updated;
+        if (n.id === updated.id) {
+          const changed = n.title !== updated.title || n.customerTrigger !== updated.customerTrigger || JSON.stringify(n.variants) !== JSON.stringify(updated.variants);
+          const revisionHistory = changed ? [...(n.revisionHistory ?? []), {savedAt: Date.now(), title: n.title, customerTrigger: n.customerTrigger, variants: structuredClone(n.variants)}].slice(-20) : (n.revisionHistory ?? []);
+          return {...updated, lastUsedAt: n.lastUsedAt, revisionHistory};
+        }
         // Prevent duplicate Ctrl+Alt+1..5 slots
         if (updated.shortcutSlot && n.shortcutSlot === updated.shortcutSlot) {
           return {...n, shortcutSlot: null};
@@ -513,16 +665,41 @@ export default function App() {
   const handleImportJson = async (file: File | undefined) => {
     if (!file) return;
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text) as AppDataSnapshot;
-      if (!Array.isArray(parsed.notes) || !Array.isArray(parsed.folders)) {
+      if (file.size > 300 * 1024 * 1024) {
+        showToast('El respaldo supera el límite de 300 MB para importación segura.', 'warn');
+        return;
+      }
+      const parsed = JSON.parse(await file.text()) as {
+        format?: string;
+        formatVersion?: number;
+        snapshot?: AppDataSnapshot;
+        files?: unknown;
+        notes?: AppDataSnapshot['notes'];
+        folders?: AppDataSnapshot['folders'];
+        tags?: AppDataSnapshot['tags'];
+        tempHistory?: AppDataSnapshot['tempHistory'];
+        settings?: AppDataSnapshot['settings'];
+      };
+      const incoming = parsed.format === 'clipnota-full-backup' ? parsed.snapshot : parsed;
+      if (!incoming || !Array.isArray(incoming.notes) || !Array.isArray(incoming.folders) ||
+          !Array.isArray(incoming.tags) || !Array.isArray(incoming.tempHistory) || !incoming.settings) {
         showToast('El archivo no es un respaldo válido de ClipNota', 'warn');
         return;
       }
-      setSnapshot(parsed);
-      showToast('Respaldo importado correctamente', 'success');
-    } catch {
-      showToast('No se pudo leer el archivo JSON', 'warn');
+      if (parsed.format === 'clipnota-full-backup') {
+        if (parsed.formatVersion !== 1 || !Array.isArray(parsed.files)) {
+          showToast('La versión o los archivos del respaldo no son compatibles.', 'warn');
+          return;
+        }
+        const restoredFiles = await replaceSavedFilesBundle(parsed.files);
+        setSavedFiles(restoredFiles);
+      }
+      setSnapshot(incoming as AppDataSnapshot);
+      showToast(parsed.format === 'clipnota-full-backup'
+        ? 'Respaldo completo importado: notas y archivos restaurados.'
+        : 'Respaldo de notas importado. Los archivos adjuntos no estaban incluidos.', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'No se pudo leer el respaldo JSON', 'warn');
     }
   };
 
@@ -533,6 +710,7 @@ export default function App() {
       if (isTrash) return note.deletedAt !== null;
       if (note.deletedAt !== null) return false;
       if (sidebarFilter.type === 'pinned') return note.pinned;
+      if (sidebarFilter.type === 'recent') return Boolean(note.lastUsedAt);
       if (sidebarFilter.type === 'folder')
         return note.folderId === sidebarFilter.folderId;
       if (sidebarFilter.type === 'tag')
@@ -553,6 +731,7 @@ export default function App() {
       .filter((entry) => entry.match.score > 0);
 
     scored.sort((a, b) => {
+      if (sidebarFilter.type === 'recent') return (b.note.lastUsedAt ?? 0) - (a.note.lastUsedAt ?? 0);
       if (searchQuery.trim()) {
         if (b.match.score !== a.match.score) return b.match.score - a.match.score;
       }
@@ -570,6 +749,7 @@ export default function App() {
     return {
       all: active.length,
       pinned: active.filter((n) => n.pinned).length,
+      recent: active.filter((n) => Boolean(n.lastUsedAt)).length,
       trash: snapshot.notes.filter((n) => n.deletedAt !== null).length,
     };
   }, [snapshot.notes]);
@@ -635,6 +815,26 @@ export default function App() {
                 ? counts.pinned
                 : savedFiles.filter((f) => f.pinned && !f.deletedAt).length}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSidebarFilter({type: 'recent'});
+              setActiveModule('notes');
+              setMobileSidebarOpen(false);
+            }}
+            className={`flex h-8 w-full items-center justify-between rounded-lg px-2.5 text-xs font-medium transition-colors ${
+              sidebarFilter.type === 'recent'
+                ? 'bg-slate-900 text-white'
+                : 'text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2">
+              <Clock className="h-3.5 w-3.5" />
+              <span>Recientes</span>
+            </span>
+            <span className="font-mono text-[10.5px] opacity-75 tabular-nums">{counts.recent}</span>
           </button>
 
           <button
@@ -892,14 +1092,34 @@ export default function App() {
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => {
-              exportSnapshotAsJson(snapshot);
-              showToast('Respaldo JSON descargado', 'success');
+            onClick={async () => {
+              try {
+                const files = await exportSavedFilesBundle();
+                const backup = {
+                  format: 'clipnota-full-backup',
+                  formatVersion: 1,
+                  exportedAt: new Date().toISOString(),
+                  snapshot,
+                  files,
+                };
+                const blob = new Blob([JSON.stringify(backup)], {type: 'application/json'});
+                const url = URL.createObjectURL(blob);
+                const anchor = document.createElement('a');
+                anchor.href = url;
+                anchor.download = 'clipnota-respaldo-completo-' + new Date().toISOString().slice(0, 10) + '.json';
+                document.body.appendChild(anchor);
+                anchor.click();
+                anchor.remove();
+                window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                showToast('Respaldo completo descargado: ' + files.length + ' archivo(s) incluido(s).', 'success');
+              } catch (error) {
+                showToast(error instanceof Error ? error.message : 'No se pudo crear el respaldo completo.', 'warn');
+              }
             }}
             className="inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-md border border-slate-200 bg-white text-[11px] font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900"
           >
             <Download className="h-3 w-3" />
-            <span>Exportar</span>
+            <span>Respaldo completo</span>
           </button>
           <input
             ref={importInputRef}
@@ -920,11 +1140,14 @@ export default function App() {
             <span>Importar</span>
           </button>
         </div>
-        <p className="px-1 font-mono text-[9.5px] leading-relaxed text-slate-400">
-          Ctrl+K buscar · Alt+N cliente
-          <br />
-          Alt+V historial · Ctrl+Alt+1..5
-        </p>
+        <button
+          type="button"
+          onClick={() => setShowInstructions(true)}
+          className="inline-flex h-7 w-full items-center justify-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 text-[11px] font-semibold text-blue-800 hover:bg-blue-100"
+        >
+          <BookOpen className="h-3.5 w-3.5" />
+          Instrucciones de uso
+        </button>
       </div>
     </div>
   );
@@ -933,25 +1156,25 @@ export default function App() {
     <div
       className={
         isCompactWindow
-          ? 'flex h-screen w-full items-center justify-center overflow-hidden bg-[#E8EDF4] p-2 sm:p-4 text-[#0F172A]'
-          : 'flex h-screen w-full overflow-hidden bg-[#F5F7FA] text-[#0F172A]'
+          ? 'clipnota-viewport flex h-screen w-full items-center justify-center overflow-hidden bg-[#E8EDF4] p-2 sm:p-4 text-[#0F172A]'
+           : 'clipnota-viewport flex h-screen w-full overflow-hidden bg-[#F5F7FA] text-[#0F172A]'
       }
     >
       <div
         className={
           isCompactWindow
-            ? 'relative flex h-[min(610px,calc(100vh-24px))] w-full max-w-[820px] flex-col overflow-hidden rounded-2xl border border-slate-300/80 bg-[#F5F7FA] shadow-[0_16px_44px_-16px_rgba(15,23,42,0.22)]'
-            : 'relative flex h-full w-full flex-col overflow-hidden bg-[#F5F7FA]'
+            ? 'clipnota-shell relative flex h-[min(720px,calc(100vh-24px))] w-full max-w-[1000px] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-300/80 bg-[#F5F7FA] shadow-[0_16px_44px_-16px_rgba(15,23,42,0.22)]'
+             : 'clipnota-shell relative flex h-full w-full min-w-0 flex-col overflow-hidden bg-[#F5F7FA]'
         }
       >
       {/* Top Bar Contract: Compact 3-zone header */}
-      <header className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-3">
-        <div className="flex items-center gap-1.5 shrink-0">
+      <header className="clipnota-topbar flex h-10 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-3">
+        <div className="clipnota-brand-menu flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setMobileSidebarOpen(true)}
             aria-label="Abrir menú lateral"
-            className="rounded-lg p-1 text-slate-600 hover:bg-slate-100 md:hidden"
+            className="clipnota-menu-button rounded-lg p-1 text-slate-600 hover:bg-slate-100 md:hidden"
           >
             <Menu className="h-4 w-4" />
           </button>
@@ -960,7 +1183,7 @@ export default function App() {
           </span>
         </div>
 
-        <nav className="flex items-center gap-3.5 text-[11.5px] font-medium">
+        <nav className="clipnota-primary-nav flex items-center gap-3.5 text-[11.5px] font-medium">
           <button
             type="button"
             onClick={() => setActiveModule('notes')}
@@ -996,8 +1219,34 @@ export default function App() {
           </button>
         </nav>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="clipnota-topbar-actions flex items-center gap-1.5 shrink-0">
           <PWAInstallButton />
+          <button
+            type="button"
+            onClick={() => {
+              if (!nativeClipboardCapture) {
+                const confirmed = window.confirm('ClipNota podrá registrar texto que copies desde otras aplicaciones de Windows y guardarlo en tu historial local. Evita copiar contraseñas, códigos privados o datos sensibles mientras esta función esté activa. ¿Quieres activarla?');
+                if (!confirmed) return;
+              }
+              setNativeClipboardCapture((enabled) => !enabled);
+            }}
+            title={nativeClipboardCapture ? 'Desactivar captura automática del portapapeles de Windows' : 'Activar captura automática del portapapeles de Windows'}
+            aria-label={nativeClipboardCapture ? 'Desactivar captura automática' : 'Activar captura automática'}
+            aria-pressed={nativeClipboardCapture}
+            className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[10.5px] font-medium transition-colors ${nativeClipboardCapture ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
+          >
+            <ClipboardCheck className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">Captura {nativeClipboardCapture ? 'ON' : 'OFF'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={minimizeNativeWindow}
+            title="Minimizar ClipNota"
+            aria-label="Minimizar ClipNota"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
+          >
+            <Minus className="h-3.5 w-3.5" />
+          </button>
           <button
             type="button"
             onClick={() => setIsCompactWindow((v) => !v)}
@@ -1027,13 +1276,16 @@ export default function App() {
             <Plus className="h-3.5 w-3.5" />
             <span>Nueva</span>
           </button>
+          <button type="button" onClick={() => setShowTemplates(true)} title="Abrir plantillas" aria-label="Abrir plantillas" className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-50">
+            <Library className="h-3.5 w-3.5" /><span className="hidden lg:inline">Plantillas</span>
+          </button>
         </div>
       </header>
 
       {/* Compact Action Bar: Active Client Name (once per sequence) + Smart Search */}
-      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-slate-200 bg-white/90 px-3 py-1.5 sm:flex-nowrap">
+      <div className="clipnota-actionbar flex shrink-0 flex-wrap items-center gap-1.5 border-b border-slate-200 bg-white/90 px-3 py-1.5 sm:flex-nowrap">
         {/* Active Client Name Field */}
-        <div className="flex items-center gap-1">
+        <div className="clipnota-client-control flex items-center gap-1">
           <div className="relative flex items-center">
             <UserRound className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-slate-400" />
             <input
@@ -1058,7 +1310,7 @@ export default function App() {
         </div>
 
         {/* Smart Search */}
-        <div className="relative flex min-w-[160px] flex-1 items-center">
+        <div className="clipnota-search-control relative flex min-w-[160px] flex-1 items-center">
           <Search className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-slate-400" />
           <input
             ref={searchInputRef}
@@ -1089,7 +1341,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => setShowHistoryDock((v) => !v)}
-          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-50 md:hidden"
+          className="clipnota-history-toggle inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-50 md:hidden"
         >
           <Clock className="h-3 w-3" />
           <span className="font-mono tabular-nums">{snapshot.tempHistory.length}</span>
@@ -1097,11 +1349,11 @@ export default function App() {
       </div>
 
       {/* Main Workspace Area */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="clipnota-workspace flex min-h-0 min-w-0 flex-1 overflow-hidden">
         {/* Desktop Sidebar */}
         <nav
           aria-label="Carpetas y etiquetas"
-          className="hidden w-[152px] shrink-0 border-r border-slate-200 bg-white md:block"
+          className="clipnota-desktop-sidebar hidden w-[132px] shrink-0 border-r border-slate-200 bg-white md:block"
         >
           {sidebarContent}
         </nav>
@@ -1132,7 +1384,17 @@ export default function App() {
         )}
 
         {/* Center Canvas */}
-        <main className="slim-scroll flex min-w-0 flex-1 flex-col overflow-y-auto p-2.5">
+        <main className="clipnota-main slim-scroll flex min-w-0 flex-1 flex-col overflow-y-auto p-2.5">
+          <GlobalSearchResults
+            query={searchQuery}
+            notes={snapshot.notes}
+            history={snapshot.tempHistory}
+            files={savedFiles}
+            onOpenNote={(note) => { setActiveModule('notes'); setSidebarFilter({type: 'all'}); setEditingNote(note); }}
+            onCopyHistory={async (item) => { const copied = await instantCopyText(item.content); showToast(copied ? 'Copiado del historial' : 'No se pudo copiar el elemento', copied ? 'success' : 'warn'); }}
+            onOpenFile={() => setActiveModule('files')}
+            onClose={() => setSearchQuery('')}
+          />
           {activeModule === 'files' ? (
             <FilesVault
               files={savedFiles}
@@ -1218,7 +1480,7 @@ export default function App() {
                   )}
                 </div>
               ) : (
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(188px,1fr))] gap-2.5">
+                <div className="clipnota-notes-grid grid grid-cols-[repeat(auto-fill,minmax(188px,1fr))] gap-2.5">
                   {visibleNotes.map(({note, match}) => (
                     <SquareNoteCard
                       key={note.id}
@@ -1238,6 +1500,8 @@ export default function App() {
                       }
                       onPickRandomVariant={handlePickRandomVariant}
                       onCopyBubble={handleCopyBubble}
+                      onCopyNext={handleCopyNext}
+                      onDuplicate={handleDuplicateNote}
                       onEdit={(n) => setEditingNote(n)}
                       onTogglePin={handleTogglePin}
                       onResetSequence={handleResetSequence}
@@ -1263,7 +1527,7 @@ export default function App() {
 
         {/* Right Dock: Temporal History (Windows+V style) */}
         {showHistoryDock && (
-          <div className="hidden w-[216px] shrink-0 md:block">
+          <div className="clipnota-desktop-history hidden w-[190px] shrink-0 md:block">
             <TempHistoryDock
               items={snapshot.tempHistory}
               historyLimit={snapshot.settings.historyLimit}
@@ -1278,8 +1542,8 @@ export default function App() {
                 showToast('Guardado en Historial temporal', 'success');
               }}
               onCopyItem={async (item) => {
-                await instantCopyText(item.content);
-                showToast('Copiado del historial', 'success');
+                const result = await pasteTextToTarget(item.content);
+                showToast(result.pasted ? 'Elemento pegado en la aplicación anterior' : result.copied ? 'Copiado. Si no se pegó automáticamente, vuelve al destino y pulsa Ctrl+V.' : 'No se pudo copiar el elemento.', result.pasted ? 'success' : 'warn');
               }}
               onTogglePin={(id) =>
                 setSnapshot((prev) => ({
@@ -1329,8 +1593,8 @@ export default function App() {
                   showToast('Guardado en Historial temporal', 'success');
                 }}
                 onCopyItem={async (item) => {
-                  await instantCopyText(item.content);
-                  showToast('Copiado del historial', 'success');
+                  const result = await pasteTextToTarget(item.content);
+                  showToast(result.pasted ? 'Elemento pegado en la aplicación anterior' : result.copied ? 'Copiado. Si no se pegó automáticamente, vuelve al destino y pulsa Ctrl+V.' : 'No se pudo copiar el elemento.', result.pasted ? 'success' : 'warn');
                 }}
                 onTogglePin={(id) =>
                   setSnapshot((prev) => ({
@@ -1363,6 +1627,90 @@ export default function App() {
           </div>
         )}
       </div>
+
+      {showInstructions && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/45 p-3" role="dialog" aria-modal="true" aria-labelledby="clipnota-help-title">
+          <section className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <header className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-3">
+              <div>
+                <h2 id="clipnota-help-title" className="text-base font-bold text-slate-900">Cómo usar ClipNota</h2>
+                <p className="mt-0.5 text-xs text-slate-500">Guía paso a paso, sin conocimientos técnicos.</p>
+              </div>
+              <button type="button" onClick={() => setShowInstructions(false)} aria-label="Cerrar instrucciones" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" /></button>
+            </header>
+            <div className="slim-scroll space-y-4 overflow-y-auto p-4 text-[13px] leading-relaxed text-slate-700">
+              <section className="rounded-xl border border-blue-100 bg-blue-50/70 p-3">
+                <h3 className="font-semibold text-slate-900">1. Abrir y ocultar ClipNota</h3>
+                <p className="mt-1">Pulsa <strong>Ctrl + Shift + Espacio</strong> para mostrar ClipNota desde cualquier aplicación. Pulsa el mismo atajo otra vez para ocultarla. También puedes usar el botón con el símbolo <strong>—</strong> de la parte superior. La ventana se oculta, pero ClipNota sigue funcionando en segundo plano.</p>
+                <p className="mt-1">Si cierras la ventana con la X, también quedará oculta. Para salir completamente, usa el icono de ClipNota junto al reloj de Windows y elige «Salir».</p>
+              </section>
+              <section>
+                <h3 className="font-semibold text-slate-900">2. Pegar una nota fija donde está el cursor</h3>
+                <ol className="mt-1 list-decimal space-y-1 pl-5">
+                  <li>Abre el programa donde vas a escribir: WhatsApp, correo, navegador, CRM u otro.</li>
+                  <li>Haz clic en el cuadro de texto donde debe aparecer el mensaje.</li>
+                  <li>Abre ClipNota con <strong>Ctrl + Shift + Espacio</strong>.</li>
+                  <li>Busca la nota y haz clic en el mensaje que quieres enviar.</li>
+                  <li>ClipNota copiará el texto, se ocultará y enviará <strong>Ctrl + V</strong> al programa que estabas usando.</li>
+                </ol>
+                <p className="mt-1">Si Windows no permite pegar automáticamente en alguna aplicación, el texto queda copiado: vuelve al cuadro de texto y pulsa <strong>Ctrl + V</strong>.</p>
+              </section>
+              <section>
+                <h3 className="font-semibold text-slate-900">3. Enviar una secuencia: Mensaje 1, Mensaje 2, Mensaje 3…</h3>
+                <ol className="mt-1 list-decimal space-y-1 pl-5">
+                  <li>Escribe el nombre del cliente en «Cliente» si tus mensajes usan la variable <strong>{'{nombre}'}</strong>.</li>
+                  <li>En la tarjeta de la nota, pulsa <strong>«Pegar siguiente mensaje»</strong>.</li>
+                  <li>ClipNota pega el primer mensaje de la secuencia. Vuelve a abrirla y pulsa el mismo botón para pegar el siguiente.</li>
+                  <li>Repite hasta terminar. Al volver a pulsar después del último, la secuencia comienza nuevamente desde el primero.</li>
+                </ol>
+                <p className="mt-1">También puedes hacer clic directamente en una burbuja para pegar ese mensaje específico. El botón «Siguiente» junto al nombre del cliente borra el nombre y reinicia el avance para atender a otra persona.</p>
+              </section>
+              <section>
+                <h3 className="font-semibold text-slate-900">4. Historial temporal</h3>
+                <p className="mt-1">El historial guarda textos que copies desde Windows cuando la captura esté activada. En la parte superior puedes activar «Captura»; Windows te pedirá confirmación. Haz clic en un elemento del historial para copiarlo y pegarlo en la aplicación anterior. Puedes fijar elementos para que no se eliminen al limpiar los demás.</p>
+                <p className="mt-1">No actives la captura mientras copies contraseñas, claves o información privada. Puedes dejarla apagada y usar normalmente tus notas fijas.</p>
+              </section>
+              <section>
+                <h3 className="font-semibold text-slate-900">5. Buscar, crear y ordenar notas</h3>
+                <ul className="mt-1 list-disc space-y-1 pl-5">
+                  <li>Usa el buscador para encontrar notas por título o por palabras del mensaje.</li>
+                  <li>Pulsa «Nueva» para crear una nota. El lápiz permite modificarla.</li>
+                  <li>Usa carpetas, etiquetas y el pin para mantener a mano las notas importantes.</li>
+                  <li>Las variantes permiten guardar distintas formas de responder dentro de una misma nota.</li>
+                </ul>
+              </section>
+              <section>
+                <h3 className="font-semibold text-slate-900">6. Atajos de teclado</h3>
+                <ul className="mt-1 list-disc space-y-1 pl-5">
+                  <li><strong>Ctrl + Shift + Espacio:</strong> mostrar u ocultar ClipNota desde Windows.</li>
+                  <li><strong>Ctrl + K:</strong> ir al buscador.</li>
+                  <li><strong>Alt + N:</strong> ir al campo del cliente.</li>
+                  <li><strong>Alt + V:</strong> mostrar u ocultar el historial.</li>
+                  <li><strong>Ctrl + Alt + 1…5:</strong> ejecutar el siguiente mensaje de una nota que tenga asignado ese atajo.</li>
+                  <li><strong>Esc:</strong> cerrar el editor o el panel lateral abierto.</li>
+                </ul>
+              </section>
+              <section>
+                <h3 className="font-semibold text-slate-900">7. Respaldo y recuperación</h3>
+                <p className="mt-1">Pulsa «Respaldo completo» para guardar una copia de tus notas y archivos. Guarda ese archivo en un lugar seguro. Si cambias de equipo o necesitas recuperar tus datos, usa «Importar» y selecciona el respaldo.</p>
+              </section>
+              <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">Consejo: para pegar en el lugar correcto, primero haz clic en el cuadro donde escribirías normalmente y después abre ClipNota con el atajo.</p>
+            </div>
+            <footer className="flex shrink-0 justify-end border-t border-slate-200 p-3">
+              <button type="button" onClick={() => setShowInstructions(false)} className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700">Entendido</button>
+            </footer>
+          </section>
+        </div>
+      )}
+
+      {showTemplates && (
+        <TemplateLibrary
+          currentNote={editingNote}
+          onCreate={handleCreateFromTemplate}
+          onSaveCurrent={(note) => handleCreateFromTemplate(note)}
+          onClose={() => setShowTemplates(false)}
+        />
+      )}
 
       {/* Floating Note Editor Drawer (keeps square grid aligned) */}
       {editingNote && (

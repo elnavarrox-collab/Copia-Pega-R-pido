@@ -1,6 +1,8 @@
 import React, {useState} from 'react';
 import {
   Check,
+  Copy,
+  ListChecks,
   GripVertical,
   Pencil,
   Pin,
@@ -20,7 +22,9 @@ interface SquareNoteCardProps {
   highlightVariantMatch?: number | null;
   onSelectVariant: (noteId: string, idx: number) => void;
   onPickRandomVariant: (noteId: string) => void;
-  onCopyBubble: (note: FixedNote, variantId: string, bubble: NoteBubble) => void;
+  onCopyBubble: (note: FixedNote, variantId: string, bubble: NoteBubble) => Promise<boolean>;
+  onCopyNext: (note: FixedNote) => void;
+  onDuplicate: (note: FixedNote) => void;
   onEdit: (note: FixedNote) => void;
   onTogglePin: (noteId: string) => void;
   onResetSequence: (noteId: string) => void;
@@ -43,6 +47,8 @@ export const SquareNoteCard: React.FC<SquareNoteCardProps> = ({
   onSelectVariant,
   onPickRandomVariant,
   onCopyBubble,
+  onCopyNext,
+  onDuplicate,
   onEdit,
   onTogglePin,
   onResetSequence,
@@ -73,9 +79,10 @@ export const SquareNoteCard: React.FC<SquareNoteCardProps> = ({
   ).length;
   const totalBubbles = currentVariant.bubbles.length;
 
-  const handleBubbleClick = (bubble: NoteBubble) => {
+  const handleBubbleClick = async (bubble: NoteBubble) => {
     if (isTrashView) return;
-    onCopyBubble(note, currentVariant.id, bubble);
+    const copied = await onCopyBubble(note, currentVariant.id, bubble);
+    if (!copied) return;
     setJustCopiedId(bubble.id);
     window.setTimeout(() => {
       setJustCopiedId((prev) => (prev === bubble.id ? null : prev));
@@ -93,7 +100,7 @@ export const SquareNoteCard: React.FC<SquareNoteCardProps> = ({
         if (!isTrashView) onDrop?.(note.id);
       }}
       style={surfaceStyle}
-      className={`group relative flex aspect-square flex-col overflow-hidden rounded-xl border p-2.5 transition-[transform,box-shadow,border-color] duration-150 ${
+      className={`clipnota-note-card group relative flex aspect-square min-w-0 flex-col overflow-hidden rounded-xl border p-2.5 transition-[transform,box-shadow,border-color] duration-150 ${
         isDragTarget
           ? 'ring-2 ring-blue-500 ring-offset-1'
           : 'hover:shadow-[0_4px_14px_-6px_rgba(15,23,42,0.12)]'
@@ -130,6 +137,15 @@ export const SquareNoteCard: React.FC<SquareNoteCardProps> = ({
                 }`}
               >
                 <Pin className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onDuplicate(note)}
+                title="Crear una copia independiente"
+                aria-label="Duplicar nota"
+                className="rounded-md p-1 text-slate-600 transition-colors hover:bg-slate-900/10 hover:text-slate-950"
+              >
+                <Copy className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
@@ -176,10 +192,11 @@ export const SquareNoteCard: React.FC<SquareNoteCardProps> = ({
         </p>
       )}
 
-      {/* Variants switcher + random picker */}
-      {note.variants.length > 1 && (
-        <div className="mt-1.5 flex shrink-0 items-center justify-between gap-1">
-          <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
+      {/* Selector visible: una nota puede tener varias alternativas independientes */}
+      {note.variants.length > 0 && (
+        <div className="mt-1.5 flex shrink-0 items-center gap-1.5">
+          <span className="shrink-0 text-[9px] font-semibold uppercase tracking-wide text-slate-500">Variantes</span>
+          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
             {note.variants.map((variant, idx) => {
               const isSelected = idx === safeVariantIdx;
               const isSearchHit =
@@ -190,7 +207,8 @@ export const SquareNoteCard: React.FC<SquareNoteCardProps> = ({
                   type="button"
                   onClick={() => onSelectVariant(note.id, idx)}
                   title={`${variant.label} · ${variant.usageCount} usos`}
-                  className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums transition-colors ${
+                  aria-pressed={isSelected}
+                  className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
                     isSelected
                       ? 'bg-slate-900 text-white'
                       : isSearchHit
@@ -198,23 +216,29 @@ export const SquareNoteCard: React.FC<SquareNoteCardProps> = ({
                         : 'bg-slate-900/6 text-slate-700 hover:bg-slate-900/12'
                   }`}
                 >
-                  O{idx + 1} · {variant.usageCount}
+                  O{idx + 1} · {variant.label}
                 </button>
               );
             })}
           </div>
-          {!isTrashView && (
+          {!isTrashView && note.variants.length > 1 && (
             <button
               type="button"
               onClick={() => onPickRandomVariant(note.id)}
               title="Elegir variante aleatoria (prioriza las menos usadas)"
-              aria-label="Variante aleatoria"
+              aria-label="Elegir variante aleatoria"
               className="shrink-0 rounded p-0.5 text-slate-600 transition-colors hover:bg-slate-900/10 hover:text-slate-950"
             >
               <Shuffle className="h-3 w-3" />
             </button>
           )}
         </div>
+      )}
+
+      {!isTrashView && currentVariant.bubbles.length > 0 && (
+        <button type="button" onClick={() => onCopyNext(note)} title="Pega el próximo mensaje de la secuencia sin cerrar ClipNota." className="mt-1 inline-flex h-6 shrink-0 items-center justify-center gap-1 rounded-md border border-slate-900/10 bg-white/70 text-[10px] font-semibold text-slate-700 hover:bg-white">
+          <ListChecks className="h-3 w-3" /> Pegar siguiente mensaje ({Math.min(copiedCountInVariant + 1, totalBubbles)}/{totalBubbles})
+        </button>
       )}
 
       {/* Message Bubbles: Click = Instant Copy */}

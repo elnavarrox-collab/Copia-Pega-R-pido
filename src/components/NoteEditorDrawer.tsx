@@ -273,7 +273,7 @@ export const NoteEditorDrawer: React.FC<NoteEditorDrawerProps> = ({
       <aside
         role="dialog"
         aria-label="Editor de nota fija"
-        className="animate-drawer-in flex h-full w-full max-w-[400px] flex-col border-l border-slate-200 bg-white shadow-2xl"
+        className="clipnota-note-editor animate-drawer-in flex h-full w-full max-w-[400px] min-w-0 flex-col border-l border-slate-200 bg-white shadow-2xl"
       >
         {/* Top Header */}
         <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-3">
@@ -484,6 +484,25 @@ export const NoteEditorDrawer: React.FC<NoteEditorDrawerProps> = ({
               </button>
             </div>
           </div>
+
+          {(draft.revisionHistory ?? []).length > 0 && (
+            <details className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+              <summary className="cursor-pointer text-[11px] font-semibold text-slate-700">
+                Historial de modificaciones ({draft.revisionHistory?.length ?? 0})
+              </summary>
+              <div className="mt-2 space-y-1.5">
+                {[...(draft.revisionHistory ?? [])].reverse().map((revision, index) => (
+                  <div key={revision.savedAt + '-' + index} className="flex items-center justify-between gap-2 rounded-md bg-white px-2 py-1.5">
+                    <div className="min-w-0">
+                      <p className="truncate text-[10.5px] font-medium text-slate-800">{revision.title}</p>
+                      <p className="text-[9.5px] text-slate-500">{new Date(revision.savedAt).toLocaleString()}</p>
+                    </div>
+                    <button type="button" onClick={() => setDraft((prev) => ({...prev, title: revision.title, customerTrigger: revision.customerTrigger, variants: structuredClone(revision.variants)}))} className="shrink-0 rounded-md border border-slate-200 px-2 py-1 text-[10px] font-medium text-blue-700 hover:bg-blue-50">Restaurar</button>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
 
           {/* Variants Tabs */}
           <div className="border-t border-slate-200 pt-3">

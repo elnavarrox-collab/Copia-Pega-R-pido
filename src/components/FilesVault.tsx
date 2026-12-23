@@ -753,7 +753,7 @@ export const FilesVault: React.FC<FilesVaultProps> = ({
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(188px,1fr))] gap-2.5">
+        <div className="clipnota-files-grid grid grid-cols-[repeat(auto-fill,minmax(188px,1fr))] gap-2.5">
           {filteredFiles.map((file) => {
             const mediaUrl = mediaUrls[file.id];
             const isCopied = copiedId === file.id;
@@ -762,7 +762,7 @@ export const FilesVault: React.FC<FilesVaultProps> = ({
             return (
               <article
                 key={file.id}
-                className="group flex aspect-square flex-col overflow-hidden rounded-xl border border-slate-200 bg-white p-3 transition-shadow duration-150 hover:shadow-[0_4px_14px_-6px_rgba(15,23,42,0.12)]"
+                className="clipnota-file-card group flex aspect-square min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white p-3 transition-shadow duration-150 hover:shadow-[0_4px_14px_-6px_rgba(15,23,42,0.12)]"
               >
                 {/* Header */}
                 <div className="flex shrink-0 items-start justify-between gap-1.5">
