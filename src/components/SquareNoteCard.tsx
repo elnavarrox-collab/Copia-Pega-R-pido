@@ -192,10 +192,11 @@ export const SquareNoteCard: React.FC<SquareNoteCardProps> = ({
         </p>
       )}
 
-      {/* Variants switcher + random picker */}
-      {note.variants.length > 1 && (
-        <div className="mt-1.5 flex shrink-0 items-center justify-between gap-1">
-          <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
+      {/* Selector visible: una nota puede tener varias alternativas independientes */}
+      {note.variants.length > 0 && (
+        <div className="mt-1.5 flex shrink-0 items-center gap-1.5">
+          <span className="shrink-0 text-[9px] font-semibold uppercase tracking-wide text-slate-500">Variantes</span>
+          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
             {note.variants.map((variant, idx) => {
               const isSelected = idx === safeVariantIdx;
               const isSearchHit =
@@ -206,7 +207,8 @@ export const SquareNoteCard: React.FC<SquareNoteCardProps> = ({
                   type="button"
                   onClick={() => onSelectVariant(note.id, idx)}
                   title={`${variant.label} · ${variant.usageCount} usos`}
-                  className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums transition-colors ${
+                  aria-pressed={isSelected}
+                  className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
                     isSelected
                       ? 'bg-slate-900 text-white'
                       : isSearchHit
@@ -214,17 +216,17 @@ export const SquareNoteCard: React.FC<SquareNoteCardProps> = ({
                         : 'bg-slate-900/6 text-slate-700 hover:bg-slate-900/12'
                   }`}
                 >
-                  O{idx + 1} · {variant.usageCount}
+                  O{idx + 1} · {variant.label}
                 </button>
               );
             })}
           </div>
-          {!isTrashView && (
+          {!isTrashView && note.variants.length > 1 && (
             <button
               type="button"
               onClick={() => onPickRandomVariant(note.id)}
               title="Elegir variante aleatoria (prioriza las menos usadas)"
-              aria-label="Variante aleatoria"
+              aria-label="Elegir variante aleatoria"
               className="shrink-0 rounded p-0.5 text-slate-600 transition-colors hover:bg-slate-900/10 hover:text-slate-950"
             >
               <Shuffle className="h-3 w-3" />
@@ -234,7 +236,7 @@ export const SquareNoteCard: React.FC<SquareNoteCardProps> = ({
       )}
 
       {!isTrashView && currentVariant.bubbles.length > 0 && (
-        <button type="button" onClick={() => onCopyNext(note)} title="Pega el próximo mensaje de la secuencia. Vuelve a abrir ClipNota para continuar." className="mt-1 inline-flex h-6 shrink-0 items-center justify-center gap-1 rounded-md border border-slate-900/10 bg-white/70 text-[10px] font-semibold text-slate-700 hover:bg-white">
+        <button type="button" onClick={() => onCopyNext(note)} title="Pega el próximo mensaje de la secuencia sin cerrar ClipNota." className="mt-1 inline-flex h-6 shrink-0 items-center justify-center gap-1 rounded-md border border-slate-900/10 bg-white/70 text-[10px] font-semibold text-slate-700 hover:bg-white">
           <ListChecks className="h-3 w-3" /> Pegar siguiente mensaje ({Math.min(copiedCountInVariant + 1, totalBubbles)}/{totalBubbles})
         </button>
       )}
