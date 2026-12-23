@@ -46,7 +46,12 @@ export const TemplateLibrary: React.FC<TemplateLibraryProps> = ({
     };
     const next = [...savedTemplates, template];
     setSavedTemplates(next);
-    localStorage.setItem('clipnota_user_templates_v1', JSON.stringify(next));
+    try {
+      localStorage.setItem('clipnota_user_templates_v1', JSON.stringify(next));
+    } catch {
+      setSavedTemplates(savedTemplates);
+      window.alert('No se pudo guardar la plantilla en este navegador. Exporta un respaldo o libera espacio.');
+    }
   };
 
   return (
