@@ -48,7 +48,6 @@ import {NoteEditorDrawer} from './components/NoteEditorDrawer';
 import {TempHistoryDock} from './components/TempHistoryDock';
 import {FilesVault} from './components/FilesVault';
 import {TemplateLibrary} from './components/TemplateLibrary';
-import {noteFromTemplate} from './lib/templates';
 import {
   OfflineIndicator,
   PWAInstallButton,
@@ -149,7 +148,7 @@ export default function App() {
     };
     window.addEventListener('paste', onGlobalPaste as EventListener);
     return () => window.removeEventListener('paste', onGlobalPaste as EventListener);
-  }, [addTempClip, showToast]);
+  }, []);
 
   const addTempClip = useCallback(
     (rawContent: string) => {
