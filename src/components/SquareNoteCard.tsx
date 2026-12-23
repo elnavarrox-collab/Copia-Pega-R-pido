@@ -22,7 +22,7 @@ interface SquareNoteCardProps {
   highlightVariantMatch?: number | null;
   onSelectVariant: (noteId: string, idx: number) => void;
   onPickRandomVariant: (noteId: string) => void;
-  onCopyBubble: (note: FixedNote, variantId: string, bubble: NoteBubble) => void;
+  onCopyBubble: (note: FixedNote, variantId: string, bubble: NoteBubble) => Promise<boolean>;
   onCopyNext: (note: FixedNote) => void;
   onDuplicate: (note: FixedNote) => void;
   onEdit: (note: FixedNote) => void;
@@ -79,9 +79,10 @@ export const SquareNoteCard: React.FC<SquareNoteCardProps> = ({
   ).length;
   const totalBubbles = currentVariant.bubbles.length;
 
-  const handleBubbleClick = (bubble: NoteBubble) => {
+  const handleBubbleClick = async (bubble: NoteBubble) => {
     if (isTrashView) return;
-    onCopyBubble(note, currentVariant.id, bubble);
+    const copied = await onCopyBubble(note, currentVariant.id, bubble);
+    if (!copied) return;
     setJustCopiedId(bubble.id);
     window.setTimeout(() => {
       setJustCopiedId((prev) => (prev === bubble.id ? null : prev));
