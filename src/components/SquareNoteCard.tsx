@@ -233,8 +233,8 @@ export const SquareNoteCard: React.FC<SquareNoteCardProps> = ({
       )}
 
       {!isTrashView && currentVariant.bubbles.length > 0 && (
-        <button type="button" onClick={() => onCopyNext(note)} title="Copiar el siguiente mensaje de esta secuencia" className="mt-1 inline-flex h-6 shrink-0 items-center justify-center gap-1 rounded-md border border-slate-900/10 bg-white/70 text-[10px] font-semibold text-slate-700 hover:bg-white">
-          <ListChecks className="h-3 w-3" /> Copiar siguiente ({Math.min(copiedCountInVariant + 1, totalBubbles)}/{totalBubbles})
+        <button type="button" onClick={() => onCopyNext(note)} title="Pega el próximo mensaje de la secuencia. Vuelve a abrir ClipNota para continuar." className="mt-1 inline-flex h-6 shrink-0 items-center justify-center gap-1 rounded-md border border-slate-900/10 bg-white/70 text-[10px] font-semibold text-slate-700 hover:bg-white">
+          <ListChecks className="h-3 w-3" /> Pegar siguiente mensaje ({Math.min(copiedCountInVariant + 1, totalBubbles)}/{totalBubbles})
         </button>
       )}
 
