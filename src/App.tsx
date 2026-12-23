@@ -48,6 +48,7 @@ import {NoteEditorDrawer} from './components/NoteEditorDrawer';
 import {TempHistoryDock} from './components/TempHistoryDock';
 import {FilesVault} from './components/FilesVault';
 import {TemplateLibrary} from './components/TemplateLibrary';
+import {GlobalSearchResults} from './components/GlobalSearchResults';
 import {
   OfflineIndicator,
   PWAInstallButton,
@@ -1227,6 +1228,16 @@ export default function App() {
 
         {/* Center Canvas */}
         <main className="slim-scroll flex min-w-0 flex-1 flex-col overflow-y-auto p-2.5">
+          <GlobalSearchResults
+            query={searchQuery}
+            notes={snapshot.notes}
+            history={snapshot.tempHistory}
+            files={savedFiles}
+            onOpenNote={(note) => { setActiveModule('notes'); setSidebarFilter({type: 'all'}); setEditingNote(note); }}
+            onCopyHistory={async (item) => { const copied = await instantCopyText(item.content); showToast(copied ? 'Copiado del historial' : 'No se pudo copiar el elemento', copied ? 'success' : 'warn'); }}
+            onOpenFile={() => setActiveModule('files')}
+            onClose={() => setSearchQuery('')}
+          />
           {activeModule === 'files' ? (
             <FilesVault
               files={savedFiles}
