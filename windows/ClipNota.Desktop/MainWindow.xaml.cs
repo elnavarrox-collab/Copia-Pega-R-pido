@@ -15,14 +15,20 @@ public partial class MainWindow : Window
     private const uint ModControl = 0x0002;
     private const uint ModShift = 0x0004;
     private const uint VkSpace = 0x20;
+    private const uint InputKeyboard = 1;
+    private const uint KeyUp = 0x0002;
+    private const ushort VkControl = 0x11;
+    private const ushort VkV = 0x56;
 
     private HwndSource? _source;
     private bool _clipboardCaptureEnabled;
     private bool _webReady;
+    private IntPtr _lastExternalWindow = IntPtr.Zero;
 
     public MainWindow()
     {
         InitializeComponent();
+        Deactivated += MainWindow_Deactivated;
     }
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
@@ -65,16 +71,43 @@ public partial class MainWindow : Window
         }
     }
 
+    private void MainWindow_Deactivated(object? sender, EventArgs e)
+    {
+        var foreground = GetForegroundWindow();
+        var ownWindow = new WindowInteropHelper(this).Handle;
+        if (foreground != IntPtr.Zero && foreground != ownWindow)
+        {
+            _lastExternalWindow = foreground;
+        }
+    }
+
     private void CoreWebView2_WebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         try
         {
             using var message = JsonDocument.Parse(e.WebMessageAsJson);
-            if (message.RootElement.TryGetProperty("type", out var type) &&
-                type.GetString() == "clipboardCapture" &&
-                message.RootElement.TryGetProperty("enabled", out var enabled))
+            var root = message.RootElement;
+            if (!root.TryGetProperty("type", out var typeElement))
+                return;
+
+            switch (typeElement.GetString())
             {
-                _clipboardCaptureEnabled = enabled.GetBoolean();
+                case "clipboardCapture":
+                    if (root.TryGetProperty("enabled", out var enabled))
+                        _clipboardCaptureEnabled = enabled.GetBoolean();
+                    break;
+
+                case "minimizeWindow":
+                    WindowState = WindowState.Minimized;
+                    break;
+
+                case "pasteText":
+                    if (root.TryGetProperty("text", out var textElement) &&
+                        textElement.ValueKind == JsonValueKind.String)
+                    {
+                        _ = PasteTextToPreviousWindowAsync(textElement.GetString() ?? string.Empty);
+                    }
+                    break;
             }
         }
         catch (JsonException)
@@ -82,6 +115,109 @@ public partial class MainWindow : Window
             // Ignore malformed web messages.
         }
     }
+
+    private async Task PasteTextToPreviousWindowAsync(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            SendPasteResult(false);
+            return;
+        }
+
+        try
+        {
+            Clipboard.SetText(text);
+        }
+        catch (ExternalException)
+        {
+            SendPasteResult(false);
+            return;
+        }
+
+        var target = _lastExternalWindow;
+        var ownWindow = new WindowInteropHelper(this).Handle;
+        if (target == IntPtr.Zero || target == ownWindow || !IsWindow(target))
+        {
+            SendPasteResult(false);
+            return;
+        }
+
+        // Hide the floating panel so the previously focused application can receive Ctrl+V.
+        Hide();
+        SetForegroundWindow(target);
+        await Task.Delay(120);
+
+        var foreground = GetForegroundWindow();
+        if (foreground != target)
+        {
+            var foregroundThread = GetWindowThreadProcessId(foreground, out _);
+            var targetThread = GetWindowThreadProcessId(target, out _);
+            var currentThread = GetCurrentThreadId();
+            var attachedToForeground = foregroundThread != 0 &&
+                AttachThreadInput(currentThread, foregroundThread, true);
+            var attachedToTarget = targetThread != 0 &&
+                AttachThreadInput(currentThread, targetThread, true);
+            try
+            {
+                BringWindowToTop(target);
+                SetForegroundWindow(target);
+            }
+            finally
+            {
+                if (attachedToTarget)
+                    AttachThreadInput(currentThread, targetThread, false);
+                if (attachedToForeground)
+                    AttachThreadInput(currentThread, foregroundThread, false);
+            }
+        }
+
+        await Task.Delay(60);
+        var pasted = GetForegroundWindow() == target && SendCtrlV();
+        SendPasteResult(pasted);
+    }
+
+    private void SendPasteResult(bool pasted)
+    {
+        if (!_webReady)
+            return;
+
+        try
+        {
+            WebView.CoreWebView2.PostWebMessageAsJson(
+                pasted
+                    ? "{\\"type\\":\\"pasteResult\\",\\"pasted\\":true}"
+                    : "{\\"type\\":\\"pasteResult\\",\\"pasted\\":false}");
+        }
+        catch (InvalidOperationException)
+        {
+            // The WebView may be shutting down.
+        }
+    }
+
+    private static bool SendCtrlV()
+    {
+        var inputs = new[]
+        {
+            KeyboardInput(VkControl, false),
+            KeyboardInput(VkV, false),
+            KeyboardInput(VkV, true),
+            KeyboardInput(VkControl, true),
+        };
+        return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>()) == inputs.Length;
+    }
+
+    private static INPUT KeyboardInput(ushort virtualKey, bool keyUp) => new()
+    {
+        Type = InputKeyboard,
+        Union = new INPUTUNION
+        {
+            Keyboard = new KEYBDINPUT
+            {
+                VirtualKey = virtualKey,
+                Flags = keyUp ? KeyUp : 0,
+            },
+        },
+    };
 
     private IntPtr WindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
@@ -101,7 +237,7 @@ public partial class MainWindow : Window
                     {
                         var payload = JsonSerializer.Serialize(text);
                         WebView.CoreWebView2.PostWebMessageAsJson(
-                            $"{{\"type\":\"clipboardText\",\"text\":{payload}}}");
+                            $"{{\\"type\\":\\"clipboardText\\",\\"text\\":{payload}}}");
                     }
                 }
             }
@@ -115,11 +251,17 @@ public partial class MainWindow : Window
 
     private void TogglePanel()
     {
-        if (IsVisible)
+        if (IsVisible && WindowState != WindowState.Minimized)
         {
             Hide();
             return;
         }
+
+        var foreground = GetForegroundWindow();
+        var ownWindow = new WindowInteropHelper(this).Handle;
+        if (foreground != IntPtr.Zero && foreground != ownWindow)
+            _lastExternalWindow = foreground;
+
         Show();
         WindowState = WindowState.Normal;
         Topmost = true;
@@ -145,4 +287,52 @@ public partial class MainWindow : Window
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool UnregisterHotKey(IntPtr hwnd, int id);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetForegroundWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool BringWindowToTop(IntPtr hwnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool IsWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool AttachThreadInput(uint attach, uint attachTo, bool attachInput);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint inputCount, INPUT[] inputs, int size);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct INPUT
+    {
+        public uint Type;
+        public INPUTUNION Union;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct INPUTUNION
+    {
+        [FieldOffset(0)]
+        public KEYBDINPUT Keyboard;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KEYBDINPUT
+    {
+        public ushort VirtualKey;
+        public ushort ScanCode;
+        public uint Flags;
+        public uint Time;
+        public UIntPtr ExtraInfo;
+    }
 }
