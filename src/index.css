@@ -105,7 +105,7 @@
 .clipnota-notes-grid > article, .clipnota-files-grid > article { min-width: 0; max-width: 100%; }
 .clipnota-files-grid { width: 100%; grid-template-columns: repeat(auto-fill, minmax(min(100%, 188px), 1fr)); align-items: stretch; }
 .clipnota-menu-button, .clipnota-history-toggle { display: none; }
-@container clipnota (max-width: 760px) {
+@container clipnota (max-width: 768px) {
   .clipnota-topbar { display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto auto; height:auto; min-height:66px; gap:4px 8px; padding:6px 10px; }
   .clipnota-primary-nav { grid-column:1 / -1; grid-row:2; justify-content:center; gap:clamp(14px,5cqi,28px); min-width:0; }
   .clipnota-topbar-actions { grid-column:2; grid-row:1; justify-content:flex-end; flex-wrap:wrap; gap:4px; min-width:0; }
