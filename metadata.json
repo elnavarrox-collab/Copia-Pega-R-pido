@@ -1,0 +1,6 @@
+{
+  "name": "ClipNota",
+  "description": "Gestor compacto de textos fijos en notas cuadradas pastel, burbujas secuenciales, cliente activo e historial temporal estilo Windows+V.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
