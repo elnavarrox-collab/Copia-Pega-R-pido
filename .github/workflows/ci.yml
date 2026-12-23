@@ -23,3 +23,20 @@ jobs:
         run: bun run lint
       - name: Production build
         run: bun run build
+
+  windows-desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install web dependencies
+        run: bun install --frozen-lockfile
+      - name: Build web interface
+        run: bun run build
+      - name: Build Windows desktop host
+        run: dotnet build windows/ClipNota.Desktop/ClipNota.Desktop.csproj --configuration Release
