@@ -190,15 +190,18 @@ public partial class MainWindow : Window
         var ownWindow = new WindowInteropHelper(this).Handle;
         var target = _lastExternalWindow;
         var currentForeground = GetForegroundWindow();
-        if (currentForeground != IntPtr.Zero && currentForeground != ownWindow && IsWindow(currentForeground))
+
+        // Si el usuario abrió ClipNota desde otra aplicación, guardar ese destino.
+        // Si ya está haciendo clic en mensajes dentro de ClipNota, NO reemplazarlo
+        // por la propia ventana de ClipNota: conservar el destino de la secuencia.
+        if (currentForeground != IntPtr.Zero &&
+            currentForeground != ownWindow &&
+            IsWindow(currentForeground))
         {
             var root = GetAncestor(currentForeground, 2);
             target = root != IntPtr.Zero && IsWindow(root) ? root : currentForeground;
             _lastExternalWindow = target;
         }
-
-        // Ocultar no cierra el proceso: el atajo global y el icono de bandeja siguen activos.
-        Hide();
 
         if (target == IntPtr.Zero || target == ownWindow || !IsWindow(target))
         {
@@ -206,13 +209,33 @@ public partial class MainWindow : Window
             return;
         }
 
-        var pasted = await ActivateTargetAndPasteAsync(target);
+        // Mantener ClipNota abierta para que el usuario pueda hacer clic en M2, M3, etc.
+        // Se baja temporalmente del nivel superior para permitir activar la aplicación destino.
+        var wasTopmost = Topmost;
+        Topmost = false;
+        var pasted = false;
+        try
+        {
+            pasted = await ActivateTargetAndPasteAsync(target);
+        }
+        finally
+        {
+            // Volver a ClipNota después de pegar. El campo destino conserva su caret,
+            // y el siguiente clic vuelve a utilizar el mismo HWND guardado.
+            if (IsLoaded && IsVisible)
+            {
+                Topmost = wasTopmost;
+                Activate();
+                Focus();
+            }
+        }
+
         SendPasteResult(true, pasted, requestId);
     }
 
     private async Task<bool> ActivateTargetAndPasteAsync(IntPtr target)
     {
-        await Task.Delay(180);
+        await Task.Delay(100);
 
         if (target == IntPtr.Zero || !IsWindow(target))
             return false;
@@ -234,31 +257,21 @@ public partial class MainWindow : Window
 
         try
         {
-            // Recuperar explícitamente el foco de la ventana que estaba activa antes de abrir ClipNota.
             AllowSetForegroundWindow(0xFFFFFFFF);
             ShowWindow(target, SwRestore);
             BringWindowToTop(target);
             SetForegroundWindow(target);
             SetActiveWindow(target);
             SetFocus(target);
-            await Task.Delay(220);
+            await Task.Delay(180);
 
             var active = GetForegroundWindow();
             var activeRoot = active != IntPtr.Zero ? GetAncestor(active, 2) : IntPtr.Zero;
             if (active != target && activeRoot != target)
-            {
-                BringWindowToTop(target);
-                SetForegroundWindow(target);
-                await Task.Delay(180);
-                active = GetForegroundWindow();
-                activeRoot = active != IntPtr.Zero ? GetAncestor(active, 2) : IntPtr.Zero;
-            }
-
-            if (active != target && activeRoot != target)
                 return false;
 
-            // Dar tiempo a Windows y al control de destino para restaurar el caret.
-            await Task.Delay(120);
+            // El control de destino recupera el foco antes de recibir Ctrl+V.
+            await Task.Delay(80);
             return SendCtrlV();
         }
         finally
