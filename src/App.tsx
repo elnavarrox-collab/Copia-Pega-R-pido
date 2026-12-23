@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
+  BookOpen,
   Check,
   Clock,
   ClipboardCheck,
@@ -77,6 +78,7 @@ export default function App() {
   // Panels & UI drawers (never mutate grid geometry)
   const [editingNote, setEditingNote] = useState<FixedNote | null>(null);
   const [showTemplates, setShowTemplates] = useState(false);
+  const [showInstructions, setShowInstructions] = useState(false);
   const [nativeClipboardCapture, setNativeClipboardCapture] = useState(() => {
     try { return localStorage.getItem('clipnota_native_clipboard_capture') === 'true'; } catch { return false; }
   });
@@ -108,6 +110,8 @@ export default function App() {
   // Toast feedback
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const pendingNativePasteRef = useRef(new Map<number, (result: {copied: boolean; pasted: boolean}) => void>());
+  const nativePasteRequestIdRef = useRef(0);
 
   // Key element refs for shortcuts
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -197,15 +201,16 @@ export default function App() {
     const webview = (window as Window & {chrome?: {webview?: NativeWebView}}).chrome?.webview;
     if (!webview) return;
     const onNativeMessage = (event: MessageEvent) => {
-      const data = event.data as {type?: string; text?: string; pasted?: boolean};
+      const data = event.data as {type?: string; text?: string; pasted?: boolean; copied?: boolean; requestId?: number};
       if (data.type === 'clipboardText' && typeof data.text === 'string') {
         addTempClip(data.text);
         showToast('Copia de Windows agregada al historial', 'info');
-      } else if (data.type === 'pasteResult') {
-        showToast(
-          data.pasted ? 'Mensaje pegado en la aplicación anterior' : 'Texto copiado, pero no se pudo pegar automáticamente. Haz Ctrl+V en el destino.',
-          data.pasted ? 'success' : 'warn',
-        );
+      } else if (data.type === 'pasteResult' && typeof data.requestId === 'number') {
+        const resolve = pendingNativePasteRef.current.get(data.requestId);
+        if (resolve) {
+          pendingNativePasteRef.current.delete(data.requestId);
+          resolve({copied: data.copied === true, pasted: data.pasted === true});
+        }
       }
     };
     webview.addEventListener('message', onNativeMessage);
@@ -218,20 +223,42 @@ export default function App() {
     webview?.postMessage({type: 'clipboardCapture', enabled: nativeClipboardCapture});
   }, [nativeClipboardCapture]);
 
+  // En el escritorio, el host nativo devuelve el resultado real del pegado.
+  // En navegador, solo podemos copiar al portapapeles; el navegador no permite
+  // escribir automáticamente en otra aplicación de Windows.
+  const pasteTextToTarget = useCallback(async (text: string): Promise<{copied: boolean; pasted: boolean}> => {
+    const webview = (window as Window & {chrome?: {webview?: {postMessage: (message: unknown) => void}}}).chrome?.webview;
+    if (!webview) {
+      return {copied: await instantCopyText(text), pasted: false};
+    }
+
+    return new Promise((resolve) => {
+      const requestId = ++nativePasteRequestIdRef.current;
+      const timeout = window.setTimeout(() => {
+        if (pendingNativePasteRef.current.delete(requestId)) resolve({copied: false, pasted: false});
+      }, 6000);
+      pendingNativePasteRef.current.set(requestId, (result) => {
+        window.clearTimeout(timeout);
+        resolve(result);
+      });
+      try {
+        webview.postMessage({type: 'pasteText', text, requestId});
+      } catch {
+        pendingNativePasteRef.current.delete(requestId);
+        window.clearTimeout(timeout);
+        resolve({copied: false, pasted: false});
+      }
+    });
+  }, []);
+
   // Instant copy for a fixed note bubble
   const handleCopyBubble = useCallback(
     async (note: FixedNote, variantId: string, bubble: NoteBubble) => {
       const plain = toPlainChatText(bubble.text);
       const {resolved, missingName} = resolveClientName(plain, activeClientName);
       const nativeWebView = (window as Window & {chrome?: {webview?: {postMessage: (message: unknown) => void}}}).chrome?.webview;
-      let copied = false;
-      if (nativeWebView) {
-        nativeWebView.postMessage({type: 'pasteText', text: resolved});
-        copied = true;
-      } else {
-        copied = await instantCopyText(resolved);
-      }
-      if (!copied) {
+      const pasteResult = await pasteTextToTarget(resolved);
+      if (!pasteResult.copied) {
         showToast('No se pudo copiar. Revisa los permisos del portapapeles del navegador.', 'warn');
         return;
       }
@@ -257,16 +284,18 @@ export default function App() {
           'Copiado sin nombre — escríbelo en "Cliente activo"',
           'warn',
         );
+      } else if (nativeWebView && !pasteResult.pasted) {
+        showToast('Texto copiado, pero Windows no pudo pegarlo en la aplicación anterior. Vuelve al destino y pulsa Ctrl+V.', 'warn');
       } else {
         showToast(
           nativeWebView
-            ? `${note.title} (${bubble.label || 'msg'}) enviado para pegar`
+            ? `${note.title} (${bubble.label || 'msg'}) pegado en la aplicación anterior`
             : `${note.title} (${bubble.label || 'msg'}) copiado`,
           'success',
         );
       }
     },
-    [activeClientName, showToast],
+    [activeClientName, pasteTextToTarget, showToast],
   );
 
   const minimizeNativeWindow = useCallback(() => {
@@ -1110,11 +1139,14 @@ export default function App() {
             <span>Importar</span>
           </button>
         </div>
-        <p className="px-1 font-mono text-[9.5px] leading-relaxed text-slate-400">
-          Ctrl+K buscar · Alt+N cliente
-          <br />
-          Alt+V historial · Ctrl+Alt+1..5
-        </p>
+        <button
+          type="button"
+          onClick={() => setShowInstructions(true)}
+          className="inline-flex h-7 w-full items-center justify-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 text-[11px] font-semibold text-blue-800 hover:bg-blue-100"
+        >
+          <BookOpen className="h-3.5 w-3.5" />
+          Instrucciones de uso
+        </button>
       </div>
     </div>
   );
@@ -1130,7 +1162,7 @@ export default function App() {
       <div
         className={
           isCompactWindow
-            ? 'clipnota-shell relative flex h-[min(610px,calc(100vh-24px))] w-full max-w-[820px] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-300/80 bg-[#F5F7FA] shadow-[0_16px_44px_-16px_rgba(15,23,42,0.22)]'
+            ? 'clipnota-shell relative flex h-[min(720px,calc(100vh-24px))] w-full max-w-[1000px] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-300/80 bg-[#F5F7FA] shadow-[0_16px_44px_-16px_rgba(15,23,42,0.22)]'
              : 'clipnota-shell relative flex h-full w-full min-w-0 flex-col overflow-hidden bg-[#F5F7FA]'
         }
       >
@@ -1320,7 +1352,7 @@ export default function App() {
         {/* Desktop Sidebar */}
         <nav
           aria-label="Carpetas y etiquetas"
-          className="clipnota-desktop-sidebar hidden w-[152px] shrink-0 border-r border-slate-200 bg-white md:block"
+          className="clipnota-desktop-sidebar hidden w-[132px] shrink-0 border-r border-slate-200 bg-white md:block"
         >
           {sidebarContent}
         </nav>
@@ -1494,7 +1526,7 @@ export default function App() {
 
         {/* Right Dock: Temporal History (Windows+V style) */}
         {showHistoryDock && (
-          <div className="clipnota-desktop-history hidden w-[216px] shrink-0 md:block">
+          <div className="clipnota-desktop-history hidden w-[190px] shrink-0 md:block">
             <TempHistoryDock
               items={snapshot.tempHistory}
               historyLimit={snapshot.settings.historyLimit}
@@ -1509,8 +1541,8 @@ export default function App() {
                 showToast('Guardado en Historial temporal', 'success');
               }}
               onCopyItem={async (item) => {
-                await instantCopyText(item.content);
-                showToast('Copiado del historial', 'success');
+                const result = await pasteTextToTarget(item.content);
+                showToast(result.pasted ? 'Elemento pegado en la aplicación anterior' : result.copied ? 'Copiado. Si no se pegó automáticamente, vuelve al destino y pulsa Ctrl+V.' : 'No se pudo copiar el elemento.', result.pasted ? 'success' : 'warn');
               }}
               onTogglePin={(id) =>
                 setSnapshot((prev) => ({
@@ -1560,8 +1592,8 @@ export default function App() {
                   showToast('Guardado en Historial temporal', 'success');
                 }}
                 onCopyItem={async (item) => {
-                  await instantCopyText(item.content);
-                  showToast('Copiado del historial', 'success');
+                  const result = await pasteTextToTarget(item.content);
+                  showToast(result.pasted ? 'Elemento pegado en la aplicación anterior' : result.copied ? 'Copiado. Si no se pegó automáticamente, vuelve al destino y pulsa Ctrl+V.' : 'No se pudo copiar el elemento.', result.pasted ? 'success' : 'warn');
                 }}
                 onTogglePin={(id) =>
                   setSnapshot((prev) => ({
@@ -1594,6 +1626,81 @@ export default function App() {
           </div>
         )}
       </div>
+
+      {showInstructions && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/45 p-3" role="dialog" aria-modal="true" aria-labelledby="clipnota-help-title">
+          <section className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <header className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-3">
+              <div>
+                <h2 id="clipnota-help-title" className="text-base font-bold text-slate-900">Cómo usar ClipNota</h2>
+                <p className="mt-0.5 text-xs text-slate-500">Guía paso a paso, sin conocimientos técnicos.</p>
+              </div>
+              <button type="button" onClick={() => setShowInstructions(false)} aria-label="Cerrar instrucciones" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" /></button>
+            </header>
+            <div className="slim-scroll space-y-4 overflow-y-auto p-4 text-[13px] leading-relaxed text-slate-700">
+              <section className="rounded-xl border border-blue-100 bg-blue-50/70 p-3">
+                <h3 className="font-semibold text-slate-900">1. Abrir y ocultar ClipNota</h3>
+                <p className="mt-1">Pulsa <strong>Ctrl + Shift + Espacio</strong> para mostrar ClipNota desde cualquier aplicación. Pulsa el mismo atajo otra vez para ocultarla. También puedes usar el botón con el símbolo <strong>—</strong> de la parte superior. La ventana se oculta, pero ClipNota sigue funcionando en segundo plano.</p>
+                <p className="mt-1">Si cierras la ventana con la X, también quedará oculta. Para salir completamente, usa el icono de ClipNota junto al reloj de Windows y elige «Salir».</p>
+              </section>
+              <section>
+                <h3 className="font-semibold text-slate-900">2. Pegar una nota fija donde está el cursor</h3>
+                <ol className="mt-1 list-decimal space-y-1 pl-5">
+                  <li>Abre el programa donde vas a escribir: WhatsApp, correo, navegador, CRM u otro.</li>
+                  <li>Haz clic en el cuadro de texto donde debe aparecer el mensaje.</li>
+                  <li>Abre ClipNota con <strong>Ctrl + Shift + Espacio</strong>.</li>
+                  <li>Busca la nota y haz clic en el mensaje que quieres enviar.</li>
+                  <li>ClipNota copiará el texto, se ocultará y enviará <strong>Ctrl + V</strong> al programa que estabas usando.</li>
+                </ol>
+                <p className="mt-1">Si Windows no permite pegar automáticamente en alguna aplicación, el texto queda copiado: vuelve al cuadro de texto y pulsa <strong>Ctrl + V</strong>.</p>
+              </section>
+              <section>
+                <h3 className="font-semibold text-slate-900">3. Enviar una secuencia: Mensaje 1, Mensaje 2, Mensaje 3…</h3>
+                <ol className="mt-1 list-decimal space-y-1 pl-5">
+                  <li>Escribe el nombre del cliente en «Cliente» si tus mensajes usan la variable <strong>{'{nombre}'}</strong>.</li>
+                  <li>En la tarjeta de la nota, pulsa <strong>«Pegar siguiente mensaje»</strong>.</li>
+                  <li>ClipNota pega el primer mensaje de la secuencia. Vuelve a abrirla y pulsa el mismo botón para pegar el siguiente.</li>
+                  <li>Repite hasta terminar. Al volver a pulsar después del último, la secuencia comienza nuevamente desde el primero.</li>
+                </ol>
+                <p className="mt-1">También puedes hacer clic directamente en una burbuja para pegar ese mensaje específico. El botón «Siguiente» junto al nombre del cliente borra el nombre y reinicia el avance para atender a otra persona.</p>
+              </section>
+              <section>
+                <h3 className="font-semibold text-slate-900">4. Historial temporal</h3>
+                <p className="mt-1">El historial guarda textos que copies desde Windows cuando la captura esté activada. En la parte superior puedes activar «Captura»; Windows te pedirá confirmación. Haz clic en un elemento del historial para copiarlo y pegarlo en la aplicación anterior. Puedes fijar elementos para que no se eliminen al limpiar los demás.</p>
+                <p className="mt-1">No actives la captura mientras copies contraseñas, claves o información privada. Puedes dejarla apagada y usar normalmente tus notas fijas.</p>
+              </section>
+              <section>
+                <h3 className="font-semibold text-slate-900">5. Buscar, crear y ordenar notas</h3>
+                <ul className="mt-1 list-disc space-y-1 pl-5">
+                  <li>Usa el buscador para encontrar notas por título o por palabras del mensaje.</li>
+                  <li>Pulsa «Nueva» para crear una nota. El lápiz permite modificarla.</li>
+                  <li>Usa carpetas, etiquetas y el pin para mantener a mano las notas importantes.</li>
+                  <li>Las variantes permiten guardar distintas formas de responder dentro de una misma nota.</li>
+                </ul>
+              </section>
+              <section>
+                <h3 className="font-semibold text-slate-900">6. Atajos de teclado</h3>
+                <ul className="mt-1 list-disc space-y-1 pl-5">
+                  <li><strong>Ctrl + Shift + Espacio:</strong> mostrar u ocultar ClipNota desde Windows.</li>
+                  <li><strong>Ctrl + K:</strong> ir al buscador.</li>
+                  <li><strong>Alt + N:</strong> ir al campo del cliente.</li>
+                  <li><strong>Alt + V:</strong> mostrar u ocultar el historial.</li>
+                  <li><strong>Ctrl + Alt + 1…5:</strong> ejecutar el siguiente mensaje de una nota que tenga asignado ese atajo.</li>
+                  <li><strong>Esc:</strong> cerrar el editor o el panel lateral abierto.</li>
+                </ul>
+              </section>
+              <section>
+                <h3 className="font-semibold text-slate-900">7. Respaldo y recuperación</h3>
+                <p className="mt-1">Pulsa «Respaldo completo» para guardar una copia de tus notas y archivos. Guarda ese archivo en un lugar seguro. Si cambias de equipo o necesitas recuperar tus datos, usa «Importar» y selecciona el respaldo.</p>
+              </section>
+              <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">Consejo: para pegar en el lugar correcto, primero haz clic en el cuadro donde escribirías normalmente y después abre ClipNota con el atajo.</p>
+            </div>
+            <footer className="flex shrink-0 justify-end border-t border-slate-200 p-3">
+              <button type="button" onClick={() => setShowInstructions(false)} className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700">Entendido</button>
+            </footer>
+          </section>
+        </div>
+      )}
 
       {showTemplates && (
         <TemplateLibrary
