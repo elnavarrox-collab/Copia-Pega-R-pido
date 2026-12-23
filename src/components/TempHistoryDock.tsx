@@ -205,7 +205,7 @@ export const TempHistoryDock: React.FC<TempHistoryDockProps> = ({
                   type="button"
                   onClick={() => handleItemCopy(item)}
                   className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                  title="Clic para copiar al instante"
+                  title="Clic para pegar este elemento en el campo de destino"
                 >
                   <span
                     className={`shrink-0 ${
@@ -276,7 +276,7 @@ export const TempHistoryDock: React.FC<TempHistoryDockProps> = ({
       <div className="shrink-0 space-y-1.5 border-t border-slate-200 bg-slate-50/80 p-2">
         <div>
           <label className="mb-1 block text-[9.5px] font-medium text-slate-500">
-            Prueba de pegado (Ctrl+V)
+            Área de prueba del portapapeles
           </label>
           <textarea
             rows={1}
