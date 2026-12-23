@@ -40,13 +40,13 @@ public partial class MainWindow : Window
         _source = HwndSource.FromHwnd(handle);
         _source?.AddHook(WindowProc);
 
+        InitializeTrayIcon();
         if (!RegisterHotKey(handle, HotkeyId, ModControl | ModShift, VkSpace))
         {
             _trayIcon?.ShowBalloonTip(3500, "ClipNota", "No se pudo registrar Ctrl + Shift + Espacio. Puede estar ocupado por otra aplicación.", System.Windows.Forms.ToolTipIcon.Warning);
         }
 
         AddClipboardFormatListener(handle);
-        InitializeTrayIcon();
 
         var webRoot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
         var indexFile = Path.Combine(webRoot, "index.html");
