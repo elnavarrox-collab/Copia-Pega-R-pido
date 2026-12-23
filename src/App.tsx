@@ -42,7 +42,7 @@ import {
   toPlainChatText,
   uid,
 } from './lib/textUtils';
-import {exportSnapshotAsJson, loadSnapshot, saveSnapshot} from './lib/storage';
+import {loadSnapshot, saveSnapshot} from './lib/storage';
 import {exportSavedFilesBundle, listSavedFiles, replaceSavedFilesBundle} from './lib/fileStore';
 import {SquareNoteCard} from './components/SquareNoteCard';
 import {NoteEditorDrawer} from './components/NoteEditorDrawer';
