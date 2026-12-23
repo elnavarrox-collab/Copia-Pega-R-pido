@@ -112,7 +112,14 @@ function blobToDataUrl(blob: Blob): Promise<string> {
 }
 
 export async function exportSavedFilesBundle(): Promise<BackupFileRecord[]> {
-  const metas = await listSavedFiles();
+  const db = await openDB();
+  const metas = await new Promise<SavedFileMeta[]>((resolve, reject) => {
+    const tx = db.transaction(META_STORE, 'readonly');
+    const request = tx.objectStore(META_STORE).getAll();
+    request.onsuccess = () => resolve((request.result as SavedFileMeta[]) ?? []);
+    request.onerror = () => reject(request.error ?? new Error('No se pudieron leer los archivos guardados.'));
+  });
+  metas.sort((a, b) => a.createdAt - b.createdAt);
   const records: BackupFileRecord[] = [];
   for (const meta of metas) {
     const blob = await getFileBlob(meta.id);
