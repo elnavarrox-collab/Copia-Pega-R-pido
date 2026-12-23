@@ -1166,7 +1166,13 @@ export default function App() {
           <PWAInstallButton />
           <button
             type="button"
-            onClick={() => setNativeClipboardCapture((enabled) => !enabled)}
+            onClick={() => {
+              if (!nativeClipboardCapture) {
+                const confirmed = window.confirm('ClipNota podrá registrar texto que copies desde otras aplicaciones de Windows y guardarlo en tu historial local. Evita copiar contraseñas, códigos privados o datos sensibles mientras esta función esté activa. ¿Quieres activarla?');
+                if (!confirmed) return;
+              }
+              setNativeClipboardCapture((enabled) => !enabled);
+            }}
             title={nativeClipboardCapture ? 'Desactivar captura automática del portapapeles de Windows' : 'Activar captura automática del portapapeles de Windows'}
             aria-label={nativeClipboardCapture ? 'Desactivar captura automática' : 'Activar captura automática'}
             aria-pressed={nativeClipboardCapture}
