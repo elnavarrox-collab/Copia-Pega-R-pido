@@ -7,6 +7,7 @@ import {
   Folder as FolderIcon,
   FolderPlus,
   Layers,
+  Library,
   Maximize2,
   Menu,
   Minimize2,
@@ -46,6 +47,8 @@ import {SquareNoteCard} from './components/SquareNoteCard';
 import {NoteEditorDrawer} from './components/NoteEditorDrawer';
 import {TempHistoryDock} from './components/TempHistoryDock';
 import {FilesVault} from './components/FilesVault';
+import {TemplateLibrary} from './components/TemplateLibrary';
+import {noteFromTemplate} from './lib/templates';
 import {
   OfflineIndicator,
   PWAInstallButton,
@@ -71,9 +74,12 @@ export default function App() {
 
   // Panels & UI drawers (never mutate grid geometry)
   const [editingNote, setEditingNote] = useState<FixedNote | null>(null);
+  const [showTemplates, setShowTemplates] = useState(false);
   const [showHistoryDock, setShowHistoryDock] = useState(true);
   const [isCompactWindow, setIsCompactWindow] = useState(() => {
     if (typeof window === 'undefined') return true;
+    const savedCompact = localStorage.getItem('clipnota_compact_mode');
+    if (savedCompact !== null) return savedCompact === 'true';
     const isStandalone =
       window.matchMedia('(display-mode: standalone)').matches ||
       (window.navigator as unknown as {standalone?: boolean}).standalone === true;
@@ -113,17 +119,22 @@ export default function App() {
     [],
   );
 
-  // Persist snapshot locally on every change
+  // Persist snapshot locally on every change; report quota/security failures.
   useEffect(() => {
-    saveSnapshot(snapshot);
-  }, [snapshot]);
+    const saved = saveSnapshot(snapshot);
+    if (!saved) showToast('No se pudieron guardar los cambios. Exporta un respaldo y libera espacio.', 'warn');
+  }, [snapshot, showToast]);
+
+  useEffect(() => {
+    try { localStorage.setItem('clipnota_compact_mode', String(isCompactWindow)); } catch { /* optional preference */ }
+  }, [isCompactWindow]);
 
   // Load IndexedDB PDFs and images metadata on mount
   useEffect(() => {
     listSavedFiles().then(setSavedFiles);
   }, []);
 
-  // Auto-add copied text into temporal history when pasting inside app
+  // Capture paste events while this app is focused. Browser security does not permit global Windows clipboard monitoring.
   useEffect(() => {
     const onGlobalPaste = (e: PasteEventLike) => {
       const target = e.target as HTMLElement | null;
@@ -138,7 +149,7 @@ export default function App() {
     };
     window.addEventListener('paste', onGlobalPaste as EventListener);
     return () => window.removeEventListener('paste', onGlobalPaste as EventListener);
-  });
+  }, [addTempClip, showToast]);
 
   const addTempClip = useCallback(
     (rawContent: string) => {
@@ -258,6 +269,48 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeVariantMap, copiedBubbleIds, handleCopyBubble, snapshot.notes]);
+
+  const handleCopyNext = useCallback((note: FixedNote) => {
+    const index = activeVariantMap[note.id] ?? 0;
+    const variant = note.variants[index] ?? note.variants[0];
+    if (!variant?.bubbles.length) return;
+    const next = variant.bubbles.find((bubble) => !copiedBubbleIds[bubble.id]) ?? variant.bubbles[0];
+    void handleCopyBubble(note, variant.id, next);
+  }, [activeVariantMap, copiedBubbleIds, handleCopyBubble]);
+
+  const handleDuplicateNote = (note: FixedNote) => {
+    const now = Date.now();
+    const duplicate: FixedNote = {
+      ...note,
+      id: uid('note'),
+      title: `${note.title} (copia)`,
+      pinned: false,
+      shortcutSlot: null,
+      order: snapshot.notes.length,
+      usageCount: 0,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+      variants: note.variants.map((variant) => ({
+        ...variant,
+        id: uid('var'),
+        usageCount: 0,
+        bubbles: variant.bubbles.map((bubble) => ({...bubble, id: uid('bub')})),
+      })),
+    };
+    setSnapshot((prev) => ({...prev, notes: [duplicate, ...prev.notes]}));
+    setEditingNote(duplicate);
+    showToast('Copia creada. Puedes editarla sin modificar la original.', 'success');
+  };
+
+  const handleCreateFromTemplate = (note: FixedNote) => {
+    const folderId = sidebarFilter.type === 'folder' ? sidebarFilter.folderId : null;
+    const created = {...note, folderId, order: snapshot.notes.length};
+    setSnapshot((prev) => ({...prev, notes: [created, ...prev.notes]}));
+    setShowTemplates(false);
+    setEditingNote(created);
+    showToast('Plantilla agregada como nueva nota', 'success');
+  };
 
   const handleNextClient = () => {
     setActiveClientName('');
@@ -1027,6 +1080,9 @@ export default function App() {
             <Plus className="h-3.5 w-3.5" />
             <span>Nueva</span>
           </button>
+          <button type="button" onClick={() => setShowTemplates(true)} title="Abrir plantillas" aria-label="Abrir plantillas" className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-50">
+            <Library className="h-3.5 w-3.5" /><span className="hidden lg:inline">Plantillas</span>
+          </button>
         </div>
       </header>
 
@@ -1238,6 +1294,8 @@ export default function App() {
                       }
                       onPickRandomVariant={handlePickRandomVariant}
                       onCopyBubble={handleCopyBubble}
+                      onCopyNext={handleCopyNext}
+                      onDuplicate={handleDuplicateNote}
                       onEdit={(n) => setEditingNote(n)}
                       onTogglePin={handleTogglePin}
                       onResetSequence={handleResetSequence}
@@ -1363,6 +1421,15 @@ export default function App() {
           </div>
         )}
       </div>
+
+      {showTemplates && (
+        <TemplateLibrary
+          currentNote={editingNote}
+          onCreate={handleCreateFromTemplate}
+          onSaveCurrent={(note) => handleCreateFromTemplate(note)}
+          onClose={() => setShowTemplates(false)}
+        />
+      )}
 
       {/* Floating Note Editor Drawer (keeps square grid aligned) */}
       {editingNote && (
