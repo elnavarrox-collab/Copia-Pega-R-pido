@@ -273,7 +273,7 @@ export const NoteEditorDrawer: React.FC<NoteEditorDrawerProps> = ({
       <aside
         role="dialog"
         aria-label="Editor de nota fija"
-        className="animate-drawer-in flex h-full w-full max-w-[400px] flex-col border-l border-slate-200 bg-white shadow-2xl"
+        className="clipnota-note-editor animate-drawer-in flex h-full w-full max-w-[400px] min-w-0 flex-col border-l border-slate-200 bg-white shadow-2xl"
       >
         {/* Top Header */}
         <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-3">
