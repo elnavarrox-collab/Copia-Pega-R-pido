@@ -33,11 +33,12 @@ export function loadSnapshot(): AppDataSnapshot {
   }
 }
 
-export function saveSnapshot(snapshot: AppDataSnapshot): void {
+export function saveSnapshot(snapshot: AppDataSnapshot): boolean {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+    return true;
   } catch {
-    // Gracefully ignore storage quota edge cases
+    return false;
   }
 }
 
