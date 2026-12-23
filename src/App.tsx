@@ -43,7 +43,7 @@ import {
   uid,
 } from './lib/textUtils';
 import {exportSnapshotAsJson, loadSnapshot, saveSnapshot} from './lib/storage';
-import {listSavedFiles} from './lib/fileStore';
+import {exportSavedFilesBundle, listSavedFiles, replaceSavedFilesBundle} from './lib/fileStore';
 import {SquareNoteCard} from './components/SquareNoteCard';
 import {NoteEditorDrawer} from './components/NoteEditorDrawer';
 import {TempHistoryDock} from './components/TempHistoryDock';
@@ -611,16 +611,41 @@ export default function App() {
   const handleImportJson = async (file: File | undefined) => {
     if (!file) return;
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text) as AppDataSnapshot;
-      if (!Array.isArray(parsed.notes) || !Array.isArray(parsed.folders)) {
+      if (file.size > 300 * 1024 * 1024) {
+        showToast('El respaldo supera el límite de 300 MB para importación segura.', 'warn');
+        return;
+      }
+      const parsed = JSON.parse(await file.text()) as {
+        format?: string;
+        formatVersion?: number;
+        snapshot?: AppDataSnapshot;
+        files?: unknown;
+        notes?: AppDataSnapshot['notes'];
+        folders?: AppDataSnapshot['folders'];
+        tags?: AppDataSnapshot['tags'];
+        tempHistory?: AppDataSnapshot['tempHistory'];
+        settings?: AppDataSnapshot['settings'];
+      };
+      const incoming = parsed.format === 'clipnota-full-backup' ? parsed.snapshot : parsed;
+      if (!incoming || !Array.isArray(incoming.notes) || !Array.isArray(incoming.folders) ||
+          !Array.isArray(incoming.tags) || !Array.isArray(incoming.tempHistory) || !incoming.settings) {
         showToast('El archivo no es un respaldo válido de ClipNota', 'warn');
         return;
       }
-      setSnapshot(parsed);
-      showToast('Respaldo importado correctamente', 'success');
-    } catch {
-      showToast('No se pudo leer el archivo JSON', 'warn');
+      if (parsed.format === 'clipnota-full-backup') {
+        if (parsed.formatVersion !== 1 || !Array.isArray(parsed.files)) {
+          showToast('La versión o los archivos del respaldo no son compatibles.', 'warn');
+          return;
+        }
+        const restoredFiles = await replaceSavedFilesBundle(parsed.files);
+        setSavedFiles(restoredFiles);
+      }
+      setSnapshot(incoming as AppDataSnapshot);
+      showToast(parsed.format === 'clipnota-full-backup'
+        ? 'Respaldo completo importado: notas y archivos restaurados.'
+        : 'Respaldo de notas importado. Los archivos adjuntos no estaban incluidos.', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'No se pudo leer el respaldo JSON', 'warn');
     }
   };
 
@@ -1013,14 +1038,34 @@ export default function App() {
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => {
-              exportSnapshotAsJson(snapshot);
-              showToast('Respaldo JSON descargado', 'success');
+            onClick={async () => {
+              try {
+                const files = await exportSavedFilesBundle();
+                const backup = {
+                  format: 'clipnota-full-backup',
+                  formatVersion: 1,
+                  exportedAt: new Date().toISOString(),
+                  snapshot,
+                  files,
+                };
+                const blob = new Blob([JSON.stringify(backup)], {type: 'application/json'});
+                const url = URL.createObjectURL(blob);
+                const anchor = document.createElement('a');
+                anchor.href = url;
+                anchor.download = 'clipnota-respaldo-completo-' + new Date().toISOString().slice(0, 10) + '.json';
+                document.body.appendChild(anchor);
+                anchor.click();
+                anchor.remove();
+                window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                showToast('Respaldo completo descargado: ' + files.length + ' archivo(s) incluido(s).', 'success');
+              } catch (error) {
+                showToast(error instanceof Error ? error.message : 'No se pudo crear el respaldo completo.', 'warn');
+              }
             }}
             className="inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-md border border-slate-200 bg-white text-[11px] font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900"
           >
             <Download className="h-3 w-3" />
-            <span>Exportar</span>
+            <span>Respaldo completo</span>
           </button>
           <input
             ref={importInputRef}
