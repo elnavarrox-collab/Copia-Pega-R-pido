@@ -1,6 +1,8 @@
 import React, {useState} from 'react';
 import {
   Check,
+  Copy,
+  ListChecks,
   GripVertical,
   Pencil,
   Pin,
@@ -21,6 +23,8 @@ interface SquareNoteCardProps {
   onSelectVariant: (noteId: string, idx: number) => void;
   onPickRandomVariant: (noteId: string) => void;
   onCopyBubble: (note: FixedNote, variantId: string, bubble: NoteBubble) => void;
+  onCopyNext: (note: FixedNote) => void;
+  onDuplicate: (note: FixedNote) => void;
   onEdit: (note: FixedNote) => void;
   onTogglePin: (noteId: string) => void;
   onResetSequence: (noteId: string) => void;
@@ -43,6 +47,8 @@ export const SquareNoteCard: React.FC<SquareNoteCardProps> = ({
   onSelectVariant,
   onPickRandomVariant,
   onCopyBubble,
+  onCopyNext,
+  onDuplicate,
   onEdit,
   onTogglePin,
   onResetSequence,
@@ -133,6 +139,15 @@ export const SquareNoteCard: React.FC<SquareNoteCardProps> = ({
               </button>
               <button
                 type="button"
+                onClick={() => onDuplicate(note)}
+                title="Crear una copia independiente"
+                aria-label="Duplicar nota"
+                className="rounded-md p-1 text-slate-600 transition-colors hover:bg-slate-900/10 hover:text-slate-950"
+              >
+                <Copy className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
                 onClick={() => onEdit(note)}
                 title="Editar nota, color y burbujas"
                 aria-label="Editar nota"
@@ -215,6 +230,12 @@ export const SquareNoteCard: React.FC<SquareNoteCardProps> = ({
             </button>
           )}
         </div>
+      )}
+
+      {!isTrashView && currentVariant.bubbles.length > 0 && (
+        <button type="button" onClick={() => onCopyNext(note)} title="Copiar el siguiente mensaje de esta secuencia" className="mt-1 inline-flex h-6 shrink-0 items-center justify-center gap-1 rounded-md border border-slate-900/10 bg-white/70 text-[10px] font-semibold text-slate-700 hover:bg-white">
+          <ListChecks className="h-3 w-3" /> Copiar siguiente ({Math.min(copiedCountInVariant + 1, totalBubbles)}/{totalBubbles})
+        </button>
       )}
 
       {/* Message Bubbles: Click = Instant Copy */}
