@@ -15,14 +15,17 @@ public partial class MainWindow : Window
     private const uint ModControl = 0x0002;
     private const uint ModShift = 0x0004;
     private const uint VkSpace = 0x20;
+    private const int SwRestore = 9;
     private const uint InputKeyboard = 1;
     private const uint KeyUp = 0x0002;
     private const ushort VkControl = 0x11;
     private const ushort VkV = 0x56;
 
     private HwndSource? _source;
+    private System.Windows.Forms.NotifyIcon? _trayIcon;
     private bool _clipboardCaptureEnabled;
     private bool _webReady;
+    private bool _allowExit;
     private IntPtr _lastExternalWindow = IntPtr.Zero;
 
     public MainWindow()
@@ -36,8 +39,14 @@ public partial class MainWindow : Window
         var handle = new WindowInteropHelper(this).Handle;
         _source = HwndSource.FromHwnd(handle);
         _source?.AddHook(WindowProc);
-        RegisterHotKey(handle, HotkeyId, ModControl | ModShift, VkSpace);
+
+        if (!RegisterHotKey(handle, HotkeyId, ModControl | ModShift, VkSpace))
+        {
+            _trayIcon?.ShowBalloonTip(3500, "ClipNota", "No se pudo registrar Ctrl + Shift + Espacio. Puede estar ocupado por otra aplicación.", System.Windows.Forms.ToolTipIcon.Warning);
+        }
+
         AddClipboardFormatListener(handle);
+        InitializeTrayIcon();
 
         var webRoot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
         var indexFile = Path.Combine(webRoot, "index.html");
@@ -71,11 +80,32 @@ public partial class MainWindow : Window
         }
     }
 
+    private void InitializeTrayIcon()
+    {
+        var menu = new System.Windows.Forms.ContextMenuStrip();
+        var openItem = new System.Windows.Forms.ToolStripMenuItem("Abrir ClipNota");
+        openItem.Click += (_, _) => Dispatcher.Invoke(ShowPanel);
+        var exitItem = new System.Windows.Forms.ToolStripMenuItem("Salir de ClipNota");
+        exitItem.Click += (_, _) => Dispatcher.Invoke(ExitApplication);
+        menu.Items.Add(openItem);
+        menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+        menu.Items.Add(exitItem);
+
+        _trayIcon = new System.Windows.Forms.NotifyIcon
+        {
+            Icon = System.Drawing.SystemIcons.Application,
+            Text = "ClipNota · Ctrl + Shift + Espacio",
+            ContextMenuStrip = menu,
+            Visible = true
+        };
+        _trayIcon.DoubleClick += (_, _) => Dispatcher.Invoke(ShowPanel);
+    }
+
     private void MainWindow_Deactivated(object? sender, EventArgs e)
     {
         var foreground = GetForegroundWindow();
         var ownWindow = new WindowInteropHelper(this).Handle;
-        if (foreground != IntPtr.Zero && foreground != ownWindow)
+        if (foreground != IntPtr.Zero && foreground != ownWindow && IsWindow(foreground))
         {
             _lastExternalWindow = foreground;
         }
@@ -98,14 +128,17 @@ public partial class MainWindow : Window
                     break;
 
                 case "minimizeWindow":
-                    WindowState = WindowState.Minimized;
+                case "hideWindow":
+                    Hide();
                     break;
 
                 case "pasteText":
                     if (root.TryGetProperty("text", out var textElement) &&
                         textElement.ValueKind == JsonValueKind.String)
                     {
-                        _ = PasteTextToPreviousWindowAsync(textElement.GetString() ?? string.Empty);
+                        var requestId = root.TryGetProperty("requestId", out var requestElement) &&
+                            requestElement.TryGetInt32(out var parsedId) ? parsedId : 0;
+                        _ = PasteTextToPreviousWindowAsync(textElement.GetString() ?? string.Empty, requestId);
                     }
                     break;
             }
@@ -116,77 +149,124 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task PasteTextToPreviousWindowAsync(string text)
+    private async Task PasteTextToPreviousWindowAsync(string text, int requestId)
     {
-        if (string.IsNullOrEmpty(text))
+        if (string.IsNullOrWhiteSpace(text))
         {
-            SendPasteResult(false);
+            SendPasteResult(false, false, requestId);
             return;
         }
+
+        var copied = false;
+        for (var attempt = 0; attempt < 4 && !copied; attempt++)
+        {
+            try
+            {
+                Clipboard.SetText(text);
+                copied = true;
+            }
+            catch (ExternalException)
+            {
+                await Task.Delay(60);
+            }
+            catch (InvalidOperationException)
+            {
+                await Task.Delay(60);
+            }
+        }
+
+        if (!copied)
+        {
+            SendPasteResult(false, false, requestId);
+            return;
+        }
+
+        var ownWindow = new WindowInteropHelper(this).Handle;
+        var target = _lastExternalWindow;
+        var currentForeground = GetForegroundWindow();
+        if (currentForeground != IntPtr.Zero && currentForeground != ownWindow && IsWindow(currentForeground))
+        {
+            target = currentForeground;
+            _lastExternalWindow = currentForeground;
+        }
+
+        // Ocultar no cierra el proceso: el atajo global y el icono de bandeja siguen activos.
+        Hide();
+
+        if (target == IntPtr.Zero || target == ownWindow || !IsWindow(target))
+        {
+            SendPasteResult(true, false, requestId);
+            return;
+        }
+
+        var pasted = await ActivateTargetAndPasteAsync(target);
+        SendPasteResult(true, pasted, requestId);
+    }
+
+    private async Task<bool> ActivateTargetAndPasteAsync(IntPtr target)
+    {
+        await Task.Delay(90);
+
+        var currentThread = GetCurrentThreadId();
+        var targetThread = GetWindowThreadProcessId(target, out _);
+        var foreground = GetForegroundWindow();
+        var foregroundThread = foreground != IntPtr.Zero
+            ? GetWindowThreadProcessId(foreground, out _)
+            : 0;
+
+        var attachedToTarget = targetThread != 0 &&
+            targetThread != currentThread &&
+            AttachThreadInput(currentThread, targetThread, true);
+        var attachedToForeground = foregroundThread != 0 &&
+            foregroundThread != currentThread &&
+            foregroundThread != targetThread &&
+            AttachThreadInput(currentThread, foregroundThread, true);
 
         try
         {
-            Clipboard.SetText(text);
-        }
-        catch (ExternalException)
-        {
-            SendPasteResult(false);
-            return;
-        }
+            ShowWindow(target, SwRestore);
+            BringWindowToTop(target);
+            SetForegroundWindow(target);
+            await Task.Delay(140);
 
-        var target = _lastExternalWindow;
-        var ownWindow = new WindowInteropHelper(this).Handle;
-        if (target == IntPtr.Zero || target == ownWindow || !IsWindow(target))
-        {
-            SendPasteResult(false);
-            return;
-        }
-
-        // Hide the floating panel so the previously focused application can receive Ctrl+V.
-        Hide();
-        SetForegroundWindow(target);
-        await Task.Delay(120);
-
-        var foreground = GetForegroundWindow();
-        if (foreground != target)
-        {
-            var foregroundThread = GetWindowThreadProcessId(foreground, out _);
-            var targetThread = GetWindowThreadProcessId(target, out _);
-            var currentThread = GetCurrentThreadId();
-            var attachedToForeground = foregroundThread != 0 &&
-                AttachThreadInput(currentThread, foregroundThread, true);
-            var attachedToTarget = targetThread != 0 &&
-                AttachThreadInput(currentThread, targetThread, true);
-            try
+            if (GetForegroundWindow() != target)
             {
+                // Segundo intento con la cola de entrada de la ventana de destino enlazada.
                 BringWindowToTop(target);
                 SetForegroundWindow(target);
+                await Task.Delay(100);
             }
-            finally
-            {
-                if (attachedToTarget)
-                    AttachThreadInput(currentThread, targetThread, false);
-                if (attachedToForeground)
-                    AttachThreadInput(currentThread, foregroundThread, false);
-            }
-        }
 
-        await Task.Delay(60);
-        var pasted = GetForegroundWindow() == target && SendCtrlV();
-        SendPasteResult(pasted);
+            if (GetForegroundWindow() != target)
+                return false;
+
+            await Task.Delay(70);
+            return SendCtrlV();
+        }
+        finally
+        {
+            if (attachedToForeground)
+                AttachThreadInput(currentThread, foregroundThread, false);
+            if (attachedToTarget)
+                AttachThreadInput(currentThread, targetThread, false);
+        }
     }
 
-    private void SendPasteResult(bool pasted)
+    private void SendPasteResult(bool copied, bool pasted, int requestId)
     {
         if (!_webReady)
             return;
 
         try
         {
-            WebView.CoreWebView2.PostWebMessageAsJson(
-                pasted
-                    ? "{\"type\":\"pasteResult\",\"pasted\":true}"
-                    : "{\"type\":\"pasteResult\",\"pasted\":false}");
+            var payload = JsonSerializer.Serialize(new
+            {
+                type = "pasteResult",
+                copied,
+                pasted,
+                requestId
+            });
+            WebView.CoreWebView2.PostWebMessageAsJson(payload);
         }
         catch (InvalidOperationException)
         {
@@ -235,9 +315,8 @@ public partial class MainWindow : Window
                     var text = Clipboard.GetText();
                     if (!string.IsNullOrWhiteSpace(text))
                     {
-                        var payload = JsonSerializer.Serialize(text);
-                        WebView.CoreWebView2.PostWebMessageAsJson(
-                            $"{{\"type\":\"clipboardText\",\"text\":{payload}}}");
+                        var payload = JsonSerializer.Serialize(new { type = "clipboardText", text });
+                        WebView.CoreWebView2.PostWebMessageAsJson(payload);
                     }
                 }
             }
@@ -259,21 +338,51 @@ public partial class MainWindow : Window
 
         var foreground = GetForegroundWindow();
         var ownWindow = new WindowInteropHelper(this).Handle;
-        if (foreground != IntPtr.Zero && foreground != ownWindow)
+        if (foreground != IntPtr.Zero && foreground != ownWindow && IsWindow(foreground))
             _lastExternalWindow = foreground;
 
-        Show();
-        WindowState = WindowState.Normal;
+        ShowPanel();
+    }
+
+    private void ShowPanel()
+    {
+        if (!IsVisible)
+            Show();
+
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+
         Topmost = true;
         Activate();
+        Focus();
+    }
+
+    private void ExitApplication()
+    {
+        _allowExit = true;
+        Close();
+        System.Windows.Application.Current.Shutdown();
     }
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        if (!_allowExit)
+        {
+            e.Cancel = true;
+            Hide();
+            return;
+        }
+
         var handle = new WindowInteropHelper(this).Handle;
         RemoveClipboardFormatListener(handle);
         UnregisterHotKey(handle, HotkeyId);
         _source?.RemoveHook(WindowProc);
+        if (_trayIcon is not null)
+        {
+            _trayIcon.Visible = false;
+            _trayIcon.Dispose();
+            _trayIcon = null;
+        }
     }
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -296,6 +405,9 @@ public partial class MainWindow : Window
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool BringWindowToTop(IntPtr hwnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool ShowWindow(IntPtr hwnd, int command);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool IsWindow(IntPtr hwnd);
