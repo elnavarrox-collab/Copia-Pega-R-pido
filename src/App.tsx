@@ -77,7 +77,8 @@ export default function App() {
   const [showHistoryDock, setShowHistoryDock] = useState(true);
   const [isCompactWindow, setIsCompactWindow] = useState(() => {
     if (typeof window === 'undefined') return true;
-    const savedCompact = localStorage.getItem('clipnota_compact_mode');
+    let savedCompact: string | null = null;
+    try { savedCompact = localStorage.getItem('clipnota_compact_mode'); } catch { /* use default */ }
     if (savedCompact !== null) return savedCompact === 'true';
     const isStandalone =
       window.matchMedia('(display-mode: standalone)').matches ||
@@ -186,7 +187,11 @@ export default function App() {
     async (note: FixedNote, variantId: string, bubble: NoteBubble) => {
       const plain = toPlainChatText(bubble.text);
       const {resolved, missingName} = resolveClientName(plain, activeClientName);
-      await instantCopyText(resolved);
+      const copied = await instantCopyText(resolved);
+      if (!copied) {
+        showToast('No se pudo copiar. Revisa los permisos del portapapeles del navegador.', 'warn');
+        return;
+      }
 
       setCopiedBubbleIds((prev) => ({...prev, [bubble.id]: true}));
       setSnapshot((prev) => ({
@@ -273,8 +278,14 @@ export default function App() {
     const index = activeVariantMap[note.id] ?? 0;
     const variant = note.variants[index] ?? note.variants[0];
     if (!variant?.bubbles.length) return;
-    const next = variant.bubbles.find((bubble) => !copiedBubbleIds[bubble.id]) ?? variant.bubbles[0];
-    void handleCopyBubble(note, variant.id, next);
+    const pending = variant.bubbles.find((bubble) => !copiedBubbleIds[bubble.id]);
+    if (!pending) {
+      const ids = new Set(note.variants.flatMap((item) => item.bubbles.map((bubble) => bubble.id)));
+      setCopiedBubbleIds((previous) => Object.fromEntries(Object.entries(previous).filter(([id]) => !ids.has(id))));
+      void handleCopyBubble(note, variant.id, variant.bubbles[0]);
+      return;
+    }
+    void handleCopyBubble(note, variant.id, pending);
   }, [activeVariantMap, copiedBubbleIds, handleCopyBubble]);
 
   const handleDuplicateNote = (note: FixedNote) => {
