@@ -185,8 +185,8 @@ public partial class MainWindow : Window
         {
             WebView.CoreWebView2.PostWebMessageAsJson(
                 pasted
-                    ? "{\\"type\\":\\"pasteResult\\",\\"pasted\\":true}"
-                    : "{\\"type\\":\\"pasteResult\\",\\"pasted\\":false}");
+                    ? "{\"type\":\"pasteResult\",\"pasted\":true}"
+                    : "{\"type\":\"pasteResult\",\"pasted\":false}");
         }
         catch (InvalidOperationException)
         {
@@ -237,7 +237,7 @@ public partial class MainWindow : Window
                     {
                         var payload = JsonSerializer.Serialize(text);
                         WebView.CoreWebView2.PostWebMessageAsJson(
-                            $"{{\\"type\\":\\"clipboardText\\",\\"text\\":{payload}}}");
+                            $"{{\"type\":\"clipboardText\",\"text\":{payload}}}");
                     }
                 }
             }
