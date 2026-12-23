@@ -17,7 +17,7 @@ public partial class MainWindow : Window
     private const uint VkSpace = 0x20;
     private const int SwRestore = 9;
     private const uint InputKeyboard = 1;
-    private const uint KeyUp = 0x0002;
+    private const uint KeyUpFlag = 0x0002;
     private const ushort VkControl = 0x11;
     private const ushort VkV = 0x56;
 
@@ -294,7 +294,7 @@ public partial class MainWindow : Window
             Keyboard = new KEYBDINPUT
             {
                 VirtualKey = virtualKey,
-                Flags = keyUp ? KeyUp : 0,
+                Flags = keyUp ? KeyUpFlag : 0,
             },
         },
     };
