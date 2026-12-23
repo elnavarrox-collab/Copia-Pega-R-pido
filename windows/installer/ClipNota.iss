@@ -14,7 +14,6 @@ PrivilegesRequired=lowest
 ArchitecturesInstallIn64BitMode=x64
 OutputDir=..\..\artifacts
 OutputBaseFilename=ClipNota-Setup-{#AppVersion}
-SetupIconFile=
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
