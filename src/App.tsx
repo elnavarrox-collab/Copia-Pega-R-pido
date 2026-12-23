@@ -201,6 +201,7 @@ export default function App() {
           return {
             ...n,
             usageCount: n.usageCount + 1,
+            lastUsedAt: Date.now(),
             variants: n.variants.map((v) =>
               v.id === variantId ? {...v, usageCount: v.usageCount + 1} : v,
             ),
@@ -403,7 +404,11 @@ export default function App() {
     setSnapshot((prev) => ({
       ...prev,
       notes: prev.notes.map((n) => {
-        if (n.id === updated.id) return updated;
+        if (n.id === updated.id) {
+          const changed = n.title !== updated.title || n.customerTrigger !== updated.customerTrigger || JSON.stringify(n.variants) !== JSON.stringify(updated.variants);
+          const revisionHistory = changed ? [...(n.revisionHistory ?? []), {savedAt: Date.now(), title: n.title, customerTrigger: n.customerTrigger, variants: structuredClone(n.variants)}].slice(-20) : (n.revisionHistory ?? []);
+          return {...updated, lastUsedAt: n.lastUsedAt, revisionHistory};
+        }
         // Prevent duplicate Ctrl+Alt+1..5 slots
         if (updated.shortcutSlot && n.shortcutSlot === updated.shortcutSlot) {
           return {...n, shortcutSlot: null};
@@ -596,6 +601,7 @@ export default function App() {
       if (isTrash) return note.deletedAt !== null;
       if (note.deletedAt !== null) return false;
       if (sidebarFilter.type === 'pinned') return note.pinned;
+      if (sidebarFilter.type === 'recent') return Boolean(note.lastUsedAt);
       if (sidebarFilter.type === 'folder')
         return note.folderId === sidebarFilter.folderId;
       if (sidebarFilter.type === 'tag')
@@ -616,6 +622,7 @@ export default function App() {
       .filter((entry) => entry.match.score > 0);
 
     scored.sort((a, b) => {
+      if (sidebarFilter.type === 'recent') return (b.note.lastUsedAt ?? 0) - (a.note.lastUsedAt ?? 0);
       if (searchQuery.trim()) {
         if (b.match.score !== a.match.score) return b.match.score - a.match.score;
       }
@@ -633,6 +640,7 @@ export default function App() {
     return {
       all: active.length,
       pinned: active.filter((n) => n.pinned).length,
+      recent: active.filter((n) => Boolean(n.lastUsedAt)).length,
       trash: snapshot.notes.filter((n) => n.deletedAt !== null).length,
     };
   }, [snapshot.notes]);
@@ -698,6 +706,26 @@ export default function App() {
                 ? counts.pinned
                 : savedFiles.filter((f) => f.pinned && !f.deletedAt).length}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSidebarFilter({type: 'recent'});
+              setActiveModule('notes');
+              setMobileSidebarOpen(false);
+            }}
+            className={`flex h-8 w-full items-center justify-between rounded-lg px-2.5 text-xs font-medium transition-colors ${
+              sidebarFilter.type === 'recent'
+                ? 'bg-slate-900 text-white'
+                : 'text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2">
+              <Clock className="h-3.5 w-3.5" />
+              <span>Recientes</span>
+            </span>
+            <span className="font-mono text-[10.5px] opacity-75 tabular-nums">{counts.recent}</span>
           </button>
 
           <button
