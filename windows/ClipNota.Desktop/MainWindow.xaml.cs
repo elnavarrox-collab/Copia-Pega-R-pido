@@ -75,8 +75,8 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             StartupNotice.Visibility = Visibility.Visible;
-            MessageBox.Show($"No se pudo iniciar el motor de la aplicación: {ex.Message}",
-                "ClipNota", MessageBoxButton.OK, MessageBoxImage.Error);
+            System.Windows.MessageBox.Show($"No se pudo iniciar el motor de la aplicación: {ex.Message}",
+                "ClipNota", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
         }
     }
 
@@ -162,7 +162,7 @@ public partial class MainWindow : Window
         {
             try
             {
-                Clipboard.SetText(text);
+                System.Windows.Clipboard.SetText(text);
                 copied = true;
             }
             catch (ExternalException)
@@ -310,9 +310,9 @@ public partial class MainWindow : Window
         {
             try
             {
-                if (Clipboard.ContainsText())
+                if (System.Windows.Clipboard.ContainsText())
                 {
-                    var text = Clipboard.GetText();
+                    var text = System.Windows.Clipboard.GetText();
                     if (!string.IsNullOrWhiteSpace(text))
                     {
                         var payload = JsonSerializer.Serialize(new { type = "clipboardText", text });
