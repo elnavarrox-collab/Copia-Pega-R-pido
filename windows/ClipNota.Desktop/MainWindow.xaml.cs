@@ -203,7 +203,7 @@ public partial class MainWindow : Window
             KeyboardInput(VkV, true),
             KeyboardInput(VkControl, true),
         };
-        return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>()) == inputs.Length;
+        return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>()) == (uint)inputs.Length;
     }
 
     private static INPUT KeyboardInput(ushort virtualKey, bool keyUp) => new()
