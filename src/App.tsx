@@ -11,6 +11,7 @@ import {
   Library,
   Maximize2,
   Menu,
+  Minus,
   Minimize2,
   Pencil,
   Pin,
@@ -200,6 +201,11 @@ export default function App() {
       if (data.type === 'clipboardText' && typeof data.text === 'string') {
         addTempClip(data.text);
         showToast('Copia de Windows agregada al historial', 'info');
+      } else if (data.type === 'pasteResult') {
+        showToast(
+          data.pasted ? 'Mensaje pegado en la aplicación anterior' : 'Texto copiado, pero no se pudo pegar automáticamente. Haz Ctrl+V en el destino.',
+          data.pasted ? 'success' : 'warn',
+        );
       }
     };
     webview.addEventListener('message', onNativeMessage);
@@ -217,7 +223,14 @@ export default function App() {
     async (note: FixedNote, variantId: string, bubble: NoteBubble) => {
       const plain = toPlainChatText(bubble.text);
       const {resolved, missingName} = resolveClientName(plain, activeClientName);
-      const copied = await instantCopyText(resolved);
+      const nativeWebView = (window as Window & {chrome?: {webview?: {postMessage: (message: unknown) => void}}}).chrome?.webview;
+      let copied = false;
+      if (nativeWebView) {
+        nativeWebView.postMessage({type: 'pasteText', text: resolved});
+        copied = true;
+      } else {
+        copied = await instantCopyText(resolved);
+      }
       if (!copied) {
         showToast('No se pudo copiar. Revisa los permisos del portapapeles del navegador.', 'warn');
         return;
@@ -246,13 +259,24 @@ export default function App() {
         );
       } else {
         showToast(
-          `${note.title} (${bubble.label || 'msg'}) copiado`,
+          nativeWebView
+            ? `${note.title} (${bubble.label || 'msg'}) enviado para pegar`
+            : `${note.title} (${bubble.label || 'msg'}) copiado`,
           'success',
         );
       }
     },
     [activeClientName, showToast],
   );
+
+  const minimizeNativeWindow = useCallback(() => {
+    const webview = (window as Window & {chrome?: {webview?: {postMessage: (message: unknown) => void}}}).chrome?.webview;
+    if (webview) {
+      webview.postMessage({type: 'minimizeWindow'});
+    } else {
+      showToast('Minimizar la ventana está disponible en la aplicación de Windows.', 'info');
+    }
+  }, [showToast]);
 
   // Global keyboard shortcuts: Ctrl+Alt+1..5, Ctrl+K, Alt+N, Alt+V, Escape
   useEffect(() => {
@@ -1183,7 +1207,16 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => setIsCompactWindow((v) => !v)}
+            onClick={minimizeNativeWindow}
+            title="Minimizar ClipNota"
+            aria-label="Minimizar ClipNota"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
+          >
+            <Minus className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsCompactWindow((v) => !v)
             title={
               isCompactWindow
                 ? 'Expandir a pantalla completa'
