@@ -197,7 +197,7 @@ export default function App() {
     const webview = (window as Window & {chrome?: {webview?: NativeWebView}}).chrome?.webview;
     if (!webview) return;
     const onNativeMessage = (event: MessageEvent) => {
-      const data = event.data as {type?: string; text?: string};
+      const data = event.data as {type?: string; text?: string; pasted?: boolean};
       if (data.type === 'clipboardText' && typeof data.text === 'string') {
         addTempClip(data.text);
         showToast('Copia de Windows agregada al historial', 'info');
